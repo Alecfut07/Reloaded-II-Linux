@@ -15,11 +15,11 @@ name: Build and Publish Reloaded Utils Server
 
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
     tags:
       - '*'
   pull_request:
-    branches: [ master ]
+    branches: [ main ]
   workflow_dispatch:
 
 env: 
