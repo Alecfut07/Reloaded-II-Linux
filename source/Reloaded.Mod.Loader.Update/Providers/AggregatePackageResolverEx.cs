@@ -12,7 +12,7 @@ public class AggregatePackageResolverEx : AggregatePackageResolver
     /// <summary>
     /// Package extractor associated with this resolver.
     /// </summary>
-    public ProxyPackageExtractor Extractor { get; private set; } = new(new SevenZipSharpExtractor());
+    public ProxyPackageExtractor Extractor { get; private set; } = new(PackageExtractorProvider.Default);
 
     /// <summary/>
     public AggregatePackageResolverEx(List<IPackageResolver> resolvers, Dictionary<IPackageResolver, IPackageExtractor> packageExtractors) : base(resolvers)
@@ -25,6 +25,6 @@ public class AggregatePackageResolverEx : AggregatePackageResolver
     {
         Extractor.Extractor = _packageExtractors.TryGetValue(obj.Resolver, out var extractor) 
             ? extractor 
-            : new SevenZipSharpExtractor();
+            : PackageExtractorProvider.Default;
     }
 }

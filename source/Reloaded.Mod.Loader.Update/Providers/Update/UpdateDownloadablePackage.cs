@@ -112,7 +112,7 @@ public class UpdateDownloadablePackage : IDownloadablePackage
 
         // Extract package.
         var extractSlice = progressSlicer.Slice(0.1f);
-        var archiveExtractor = new SevenZipSharpExtractor();
+        var archiveExtractor = PackageExtractorProvider.Default;
         await archiveExtractor.ExtractPackageAsync(tempDownloadPath, tempExtractDir.FolderPath, extractSlice, token);
 
         // Copy all packages from download.

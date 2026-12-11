@@ -8,10 +8,8 @@ namespace Reloaded.Mod.Loader.Update.Providers.GameBanana;
 /// </summary>
 public class GameBananaUpdateResolverFactory : IUpdateResolverFactory
 {
-    private static IPackageExtractor _extractor = new SevenZipSharpExtractor();
-
     /// <inheritdoc />
-    public IPackageExtractor Extractor { get; } = _extractor;
+    public IPackageExtractor Extractor => PackageExtractorProvider.Default;
 
     /// <inheritdoc />
     public string ResolverId { get; } = "GameBanana";

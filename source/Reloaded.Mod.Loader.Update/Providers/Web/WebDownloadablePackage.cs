@@ -125,7 +125,7 @@ public class WebDownloadablePackage : IDownloadablePackage, IDownloadablePackage
             return string.Empty;
         
         /* Extract to Temp Directory */
-        var archiveExtractor = new SevenZipSharpExtractor();
+        var archiveExtractor = PackageExtractorProvider.Default;
         var extractProgress = progressSlicer.Slice(0.1);
         await archiveExtractor.ExtractPackageAsync(tempFilePath, tempExtractDirectory.FolderPath, extractProgress, token);
 
