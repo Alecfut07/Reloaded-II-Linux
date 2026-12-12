@@ -191,6 +191,84 @@ public sealed class GameSetupTests : IDisposable
         await Assert.ThrowsAsync<SetupBlockedException>(() => setup.EnableAsync(record));
     }
 
+    private async Task<GameRecord> EnabledGame(GameSetup setup)
+    {
+        var release = ZipFixture.SyntheticRelease();
+        var loader = new LoaderRelease("test", "https://x.invalid/Release.zip", ZipFixture.Sha256(release));
+        var record = await setup.AddToSteamAsync(setup.Prepare(Heroes(), "Sonic Heroes"), "proton_experimental");
+        MakePrefix(record.SteamAppId);
+        FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
+        record = await setup.WaitForPrefixAsync(record, TimeSpan.FromMilliseconds(1), CancellationToken.None);
+        record = await setup.InstallLoaderAsync(record, new FakeHttp().Serve(loader.Url, release).Client(), loader);
+        return await setup.EnableAsync(record);
+    }
+
+    [Fact]
+    public async Task RemovingOurGameBacksUpSavesThenDeletesShortcutAndPrefix()
+    {
+        // Arrange
+        var setup = NewSetup(out var registry);
+        var record = await EnabledGame(setup);
+        File.WriteAllText(Path.Combine(Steam.AppDataDir(record.SteamAppId), "Sega", "SONICHEROES", "SONICHEROES_00"), "save");
+
+        // Act
+        var backup = await setup.RemoveGameAsync(record);
+
+        // Assert
+        Assert.Equal("save", File.ReadAllText(Path.Combine(backup!, "Sega", "SONICHEROES", "SONICHEROES_00")));
+        Assert.Empty(Steam.ListShortcuts(Account));
+        Assert.False(Directory.Exists(Steam.PrefixDir(record.SteamAppId)));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Empty(registry.Games);
+        Assert.True(File.Exists(_exe)); // game files untouched
+    }
+
+    [Fact]
+    public async Task RemovingAnAdoptedGameKeepsShortcutPrefixAndSaves()
+    {
+        // Arrange
+        var existing = new Shortcut("Sonic Heroes", _exe, _gameDir);
+        Steam.AddShortcut(Account, existing, "proton_experimental");
+        File.WriteAllText(Path.Combine(_gameDir, ShinstallManifest.FileName),
+            $$"""{ "version": 1, "steam_shortcut": { "appid": {{existing.AppId}}, "account": {{Account}} } }""");
+        var setup = NewSetup(out _);
+        var record = await EnabledGame(setup);
+        Assert.True(record.Adopted);
+
+        // Act
+        await setup.RemoveGameAsync(record);
+
+        // Assert
+        Assert.Equal("", Assert.Single(Steam.ListShortcuts(Account)).LaunchOptions);
+        Assert.True(Steam.PrefixReady(existing.AppId));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, AsiDeployer.BootstrapperAsiName)));
+    }
+
+    [Fact]
+    public async Task DisableModLoadingRestoresAPlainLaunch()
+    {
+        // Arrange
+        var setup = NewSetup(out _);
+        var record = await EnabledGame(setup);
+
+        // Act
+        record = await setup.DisableModLoadingAsync(record);
+
+        // Assert
+        Assert.Equal(SetupStage.PrefixReady, record.Stage);
+        Assert.Equal("", Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.True(Steam.PrefixReady(record.SteamAppId));
+    }
+
+    [Fact]
+    public void RemovePrefixRefusesStoreAppIds()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentException>(() => Steam.RemovePrefix(1245620));
+    }
+
     [Fact]
     public void LaunchOptionsIncludeExtrasAndArguments()
     {

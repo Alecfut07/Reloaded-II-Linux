@@ -1,6 +1,7 @@
 using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Install;
 using Reloaded.Linux.Core.Profiles;
+using Reloaded.Linux.Core.Saves;
 using Reloaded.Linux.Core.State;
 using Reloaded.Linux.Core.Steam;
 
@@ -271,6 +272,64 @@ public sealed class GameSetup
             var updated = record with { Stage = SetupStage.Enabled };
             _registry.Upsert(updated);
             return updated;
+        }
+        finally
+        {
+            if (wasRunning)
+                _control.Start();
+        }
+    }
+
+    /// <summary>
+    /// Turns mod loading off: empty launch options and our proxy/bootstrapper removed from the game folder. The
+    /// shortcut, prefix and saves stay. The game then runs exactly as before setup.
+    /// </summary>
+    public async Task<GameRecord> DisableModLoadingAsync(GameRecord record, CancellationToken token = default)
+    {
+        var wasRunning = await _control.CloseAsync(token);
+        try
+        {
+            _steam.SetLaunchOptions(record.Account, record.SteamAppId, "");
+            AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
+            var updated = record with { Stage = _steam.PrefixReady(record.SteamAppId) ? SetupStage.PrefixReady : SetupStage.ShortcutAdded };
+            _registry.Upsert(updated);
+            return updated;
+        }
+        finally
+        {
+            if (wasRunning)
+                _control.Start();
+        }
+    }
+
+    /// <summary>
+    /// Removes a game from the app. Saves are backed up first (see <see cref="SaveBackup"/>). Then:
+    /// an <b>adopted</b> shortcut (e.g. sh-pc-installer's) only loses mod loading and keeps its shortcut, prefix and
+    /// saves; a shortcut <b>we added</b> is removed with its prefix, because its stable app id would otherwise reuse
+    /// the old prefix next time. Shared mods are never deleted. Returns the save backup folder, if one was made.
+    /// </summary>
+    public async Task<string?> RemoveGameAsync(GameRecord record, CancellationToken token = default)
+    {
+        string? backup = null;
+        var profile = _profiles.Find(record.AppId);
+        if (profile != null)
+            backup = SaveBackup.Backup(profile, _profiles, _steam.AppDataDir(record.SteamAppId), _layout.SavesBackupDir, DateTime.UtcNow);
+
+        var wasRunning = await _control.CloseAsync(token);
+        try
+        {
+            AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
+            if (record.Adopted)
+            {
+                _steam.SetLaunchOptions(record.Account, record.SteamAppId, "");
+            }
+            else
+            {
+                _steam.RemoveShortcut(record.Account, record.SteamAppId);
+                _steam.RemovePrefix(record.SteamAppId);
+            }
+            _registry.Remove(record.SteamAppId);
+            return backup;
         }
         finally
         {

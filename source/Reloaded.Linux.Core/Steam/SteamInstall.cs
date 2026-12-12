@@ -225,6 +225,48 @@ public sealed class SteamInstall
         return true;
     }
 
+    /// <summary>
+    /// Removes the shortcut <paramref name="appId"/> and its tool mapping. Steam must be closed. The prefix is not
+    /// touched (back up saves, then <see cref="RemovePrefix"/>). Returns whether a shortcut was there.
+    /// </summary>
+    public bool RemoveShortcut(uint account, uint appId)
+    {
+        EnsureClosed();
+        var (path, file) = LoadShortcuts(account);
+        var removed = Shortcuts.Remove(file, appId);
+
+        var config = ReadText(ConfigPath);
+        var mapped = config?.GetPath(CompatPath)?.Remove(appId.ToString()) ?? false;
+
+        if (removed)
+            ReplaceWithBackup(path, VdfBinary.Serialize(file));
+        if (mapped)
+            ReplaceWithBackup(ConfigPath, System.Text.Encoding.UTF8.GetBytes(VdfText.Serialize(config!)));
+        return removed;
+    }
+
+    /// <summary>
+    /// Deletes the prefix folder of a non-Steam shortcut, saves included (as Steam does when the shortcut is removed
+    /// in Steam). Refuses Steam store app ids so a purchased game's prefix is never touched. A symlink is removed,
+    /// not followed. Steam must be closed. Returns whether there was a prefix.
+    /// </summary>
+    public bool RemovePrefix(uint appId)
+    {
+        if ((appId & Shortcuts.ShortcutBit) == 0)
+            throw new ArgumentException($"{appId} is not a non-Steam shortcut id.", nameof(appId));
+        EnsureClosed();
+        var dir = new DirectoryInfo(PrefixDir(appId));
+        if (dir.LinkTarget != null)
+        {
+            dir.Delete();
+            return true;
+        }
+        if (!dir.Exists)
+            return false;
+        dir.Delete(recursive: true);
+        return true;
+    }
+
     /// <summary>The shortcuts in <paramref name="account"/>'s library.</summary>
     public List<ShortcutInfo> ListShortcuts(uint account)
     {
