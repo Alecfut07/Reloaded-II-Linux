@@ -144,6 +144,23 @@ public sealed class ScreenTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task HomeOffersToAddThisAppToSteamOnce()
+    {
+        // Arrange
+        var vm = new GamesViewModel(_services, new Nav());
+        Show(vm, "1b-home-add-to-steam");
+
+        // Act
+        await vm.AddToSteamCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.False(vm.CanAddToSteam);
+        Assert.Contains("Non-Steam", vm.Message);
+        Assert.Equal(_services.ManagerShortcut.ExeField, Assert.Single(_services.Steam!.ListShortcuts(Account)).ExeField);
+        Assert.False(new GamesViewModel(_services, new Nav()).CanAddToSteam); // remembered via the library itself
+    }
+
+    [AvaloniaFact]
     public void HomeWithoutSteamExplainsAndBlocksAdding()
     {
         // Arrange

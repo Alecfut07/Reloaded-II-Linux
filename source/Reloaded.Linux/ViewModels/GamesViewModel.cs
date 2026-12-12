@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reloaded.Linux.Core.Setup;
+using Reloaded.Linux.Core.Steam;
 using Reloaded.Linux.Core.State;
 using Reloaded.Linux.Services;
 
@@ -30,6 +33,47 @@ public sealed partial class GamesViewModel : ViewModelBase
         _services = services;
         _nav = nav;
         Games = new ObservableCollection<GameItem>(services.Registry.Games.Select(g => new GameItem(g)));
+        RefreshManagerEntry();
+    }
+
+    /// <summary>Offer "Add to Steam" when the library has no entry for this app yet.</summary>
+    [ObservableProperty]
+    private bool _canAddToSteam;
+
+    [ObservableProperty]
+    private string? _message;
+
+    private void RefreshManagerEntry()
+    {
+        try
+        {
+            var steam = _services.Steam;
+            CanAddToSteam = steam != null &&
+                            !ManagerEntry.IsPresent(steam, steam.ChooseAccount().Id, _services.ManagerShortcut);
+        }
+        catch (Exception e) when (e is AccountChoiceException or IOException or FormatException)
+        {
+            CanAddToSteam = false; // decided on the Add game screen, where the account can be chosen
+        }
+    }
+
+    /// <summary>Adds the "Reloaded-II Linux" entry to the Steam library, for opening this app in Game Mode.</summary>
+    [RelayCommand]
+    private async Task AddToSteam()
+    {
+        var steam = _services.Steam;
+        if (steam == null)
+            return;
+        try
+        {
+            await ManagerEntry.AddAsync(steam, _services.SteamControl, steam.ChooseAccount().Id, _services.ManagerShortcut);
+            Message = "Added \"Reloaded-II Linux\" to your Steam library. In Game Mode, find it under Non-Steam.";
+            CanAddToSteam = false;
+        }
+        catch (Exception e) when (e is AccountChoiceException or IOException or FormatException or TimeoutException or AppIdTakenException)
+        {
+            Message = e.Message;
+        }
     }
 
     public ObservableCollection<GameItem> Games { get; }

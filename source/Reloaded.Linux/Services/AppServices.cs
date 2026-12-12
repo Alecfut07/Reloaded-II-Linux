@@ -28,6 +28,10 @@ public sealed class AppServices
     /// <summary>Fetches the community index for identifying games. Null when offline: games still work, unverified.</summary>
     public Func<Task<CommunityIndex?>> IndexLoader { get; init; } = () => Task.FromResult<CommunityIndex?>(null);
 
+    /// <summary>The Steam library entry that opens this app (Flatpak or development build).</summary>
+    public Shortcut ManagerShortcut { get; init; } = ManagerEntry.For(SteamProcess.InFlatpak,
+        Environment.ProcessPath ?? "/usr/bin/reloaded-ii-linux", Environment.GetEnvironmentVariable("HOME") ?? "/");
+
     /// <summary>Opens a URL with the desktop's handler (steam:// goes to Steam).</summary>
     public Action<string> OpenUrl { get; init; } = DefaultOpenUrl;
 

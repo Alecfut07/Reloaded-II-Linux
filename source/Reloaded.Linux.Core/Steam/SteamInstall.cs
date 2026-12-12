@@ -214,6 +214,19 @@ public sealed class SteamInstall
         return shortcut.AppId;
     }
 
+    /// <summary>
+    /// Adds or updates a shortcut for a <b>native Linux</b> program: no <c>CompatToolMapping</c> entry, so Steam runs it
+    /// directly rather than through Proton. Steam must be closed.
+    /// </summary>
+    public uint AddNativeShortcut(uint account, Shortcut shortcut)
+    {
+        EnsureClosed();
+        var (path, file) = LoadShortcuts(account);
+        Shortcuts.Upsert(file, shortcut);
+        ReplaceWithBackup(path, VdfBinary.Serialize(file));
+        return shortcut.AppId;
+    }
+
     /// <summary>Changes the launch options of an existing shortcut. Steam must be closed. Returns whether it was found.</summary>
     public bool SetLaunchOptions(uint account, uint appId, string launchOptions)
     {

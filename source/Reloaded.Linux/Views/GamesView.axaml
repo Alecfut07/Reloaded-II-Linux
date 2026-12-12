@@ -9,10 +9,16 @@
         <TextBlock Classes="title" Text="Reloaded-II Linux" />
         <TextBlock Classes="subtle" Text="Mods for your Windows games under Steam Proton" />
       </StackPanel>
-      <Button Grid.Column="1" Classes="accent" Content="Add game" Command="{Binding AddGameCommand}" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+        <Button Content="Add this app to Steam" Command="{Binding AddToSteamCommand}" IsVisible="{Binding CanAddToSteam}"
+                ToolTip.Tip="Puts Reloaded-II Linux in your Steam library so you can open it in Game Mode." />
+        <Button Classes="accent" Content="Add game" Command="{Binding AddGameCommand}" />
+      </StackPanel>
     </Grid>
 
     <TextBlock DockPanel.Dock="Top" Classes="error" Text="{Binding SteamMessage}" IsVisible="{Binding SteamMissing}" Margin="0,0,0,16" />
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,0,16"
+               IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
     <Panel>
       <TextBlock IsVisible="{Binding !HasGames}" Classes="subtle" TextWrapping="Wrap" MaxWidth="640"
