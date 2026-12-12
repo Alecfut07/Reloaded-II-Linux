@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reloaded.Linux.Core.Setup;
 using Reloaded.Linux.Core.State;
+using Reloaded.Linux.Input;
 using Reloaded.Linux.Services;
 
 namespace Reloaded.Linux.ViewModels;
@@ -31,7 +32,7 @@ public sealed partial class StepItem(string title) : ObservableObject
 }
 
 /// <summary>Runs (or resumes) setup with a visible step list. Starts as soon as it's shown.</summary>
-public sealed partial class SetupViewModel : ViewModelBase
+public sealed partial class SetupViewModel : ViewModelBase, IBackHandler
 {
     private readonly AppServices _services;
     private readonly INavigator _nav;
@@ -179,5 +180,11 @@ public sealed partial class SetupViewModel : ViewModelBase
     {
         _cts?.Cancel();
         _nav.GoHome();
+    }
+
+    public bool GoBack()
+    {
+        Leave();
+        return true;
     }
 }

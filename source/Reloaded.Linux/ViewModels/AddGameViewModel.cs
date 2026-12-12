@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Setup;
 using Reloaded.Linux.Core.Steam;
+using Reloaded.Linux.Input;
 using Reloaded.Linux.Services;
 
 namespace Reloaded.Linux.ViewModels;
@@ -30,7 +31,7 @@ public sealed partial class ConflictItem(FoundConflict conflict, GameSetup setup
 }
 
 /// <summary>Pick a game exe, check it, and confirm setup.</summary>
-public sealed partial class AddGameViewModel : ViewModelBase
+public sealed partial class AddGameViewModel : ViewModelBase, IBackHandler
 {
     private readonly AppServices _services;
     private readonly INavigator _nav;
@@ -147,4 +148,10 @@ public sealed partial class AddGameViewModel : ViewModelBase
 
     [RelayCommand]
     private void Cancel() => _nav.GoHome();
+
+    public bool GoBack()
+    {
+        Cancel();
+        return true;
+    }
 }

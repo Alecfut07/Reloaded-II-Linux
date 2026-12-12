@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reloaded.Linux.Core.Mods;
 using Reloaded.Linux.Core.State;
+using Reloaded.Linux.Input;
 using Reloaded.Linux.Services;
 
 namespace Reloaded.Linux.ViewModels;
@@ -38,12 +39,20 @@ public sealed partial class ModItem : ObservableObject
             _owner.Toggle(this, value);
     }
 
+    /// <summary>Shows a state change made elsewhere (e.g. a dependency switched on) without acting on it.</summary>
+    internal void ShowEnabled(bool value)
+    {
+        _loading = true;
+        Enabled = value;
+        _loading = false;
+    }
+
     [RelayCommand]
     private void Uninstall() => _owner.Uninstall(this);
 }
 
 /// <summary>One game: its mods, Play, Repair and removal.</summary>
-public sealed partial class GamePageViewModel : ViewModelBase
+public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 {
     private readonly AppServices _services;
     private readonly INavigator _nav;
@@ -100,7 +109,9 @@ public sealed partial class GamePageViewModel : ViewModelBase
             Status = result.Enabled.Count > 1 ? $"{mod.Name} switched on, with {result.Enabled.Count - 1} mod(s) it needs." : $"{mod.Name} switched on.";
             if (result.MissingDependencies.Count > 0)
                 Error = $"{mod.Name} also needs: {string.Join(", ", result.MissingDependencies)}. Install them, or it may not load.";
-            Reload();
+            // Update rows in place: rebuilding the list would destroy the focused switch under the controller.
+            foreach (var item in Mods.Where(m => result.Enabled.Contains(m.Id, StringComparer.OrdinalIgnoreCase)))
+                item.ShowEnabled(true);
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
         {
@@ -208,6 +219,18 @@ public sealed partial class GamePageViewModel : ViewModelBase
 
     [RelayCommand]
     private void Back() => _nav.GoHome();
+
+    public bool GoBack()
+    {
+        if (ConfirmRemove)
+        {
+            ConfirmRemove = false; // B cancels a pending remove first
+            Status = null;
+            return true;
+        }
+        Back();
+        return true;
+    }
 
     private bool NotBusy() => !Busy;
 }

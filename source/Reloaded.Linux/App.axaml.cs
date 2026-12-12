@@ -20,6 +20,11 @@ public partial class App : Application
             window.DataContext = new MainViewModel(services);
             if (services.WantsFullScreen(desktop.Args ?? []))
                 window.WindowState = Avalonia.Controls.WindowState.FullScreen;
+            window.Opened += (_, _) =>
+            {
+                window.EnableGamepad();
+                Input.FocusNavigator.FocusFirst(window);
+            };
             desktop.MainWindow = window;
         }
         base.OnFrameworkInitializationCompleted();

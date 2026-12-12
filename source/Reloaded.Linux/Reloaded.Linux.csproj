@@ -19,6 +19,8 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- Bindings plus a bundled libSDL2 for linux-x64. -->
+    <PackageReference Include="ppy.SDL2-CS" Version="1.0.82" />
   </ItemGroup>
 
   <ItemGroup>
