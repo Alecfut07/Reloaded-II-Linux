@@ -1,0 +1,310 @@
+using Reloaded.Linux.Core.Games;
+using Reloaded.Linux.Core.Install;
+using Reloaded.Linux.Core.Profiles;
+using Reloaded.Linux.Core.State;
+using Reloaded.Linux.Core.Steam;
+
+namespace Reloaded.Linux.Core.Setup;
+
+/// <summary>A problem that stops setup; shown to the user as is.</summary>
+public sealed class SetupBlockedException(string message) : Exception(message);
+
+/// <summary>A conflicting file found in the game folder, with the fix the profile prescribes.</summary>
+/// <param name="FullPath">The file on disk (real spelling).</param>
+/// <param name="Conflict">The profile entry.</param>
+public sealed record FoundConflict(string FullPath, ConflictFile Conflict);
+
+/// <summary>Everything decided before setup changes anything. Built by <see cref="GameSetup.Prepare"/>.</summary>
+public sealed record SetupPlan
+{
+    /// <summary>The exe and its identity.</summary>
+    public required ExeIdentity Identity { get; init; }
+
+    /// <summary>Name for the Steam library.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Game profile, if any.</summary>
+    public GameProfile? Profile { get; init; }
+
+    /// <summary>Usable proxy names, best first (never empty).</summary>
+    public required IReadOnlyList<string> ProxyCandidates { get; init; }
+
+    /// <summary>Steam account to use.</summary>
+    public required SteamAccount Account { get; init; }
+
+    /// <summary>Existing shortcut to adopt (sh-pc-installer's, or an existing entry for the same exe), if any.</summary>
+    public uint? AdoptAppId { get; init; }
+
+    /// <summary>Installed compatibility tools, suggested first.</summary>
+    public required IReadOnlyList<string> CompatToolChoices { get; init; }
+
+    /// <summary>Conflicting files the user should fix (they don't block setup).</summary>
+    public required IReadOnlyList<FoundConflict> Conflicts { get; init; }
+
+    /// <summary>Non-blocking warnings (unrecognised exe, …).</summary>
+    public required IReadOnlyList<string> Warnings { get; init; }
+
+    /// <summary>The Steam app id setup will use.</summary>
+    public uint SteamAppId => AdoptAppId ?? new Shortcut(Name, Identity.ExePath, Path.GetDirectoryName(Identity.ExePath)!).AppId;
+}
+
+/// <summary>
+/// Sets up one non-Steam game for modding, in resumable stages (see the plan's §2 step 3):
+/// <list type="number">
+/// <item><see cref="Prepare"/>: checks only, changes nothing.</item>
+/// <item><see cref="AddToSteamAsync"/>: shortcut (or adopt), compat tool, default files; Steam restarted.</item>
+/// <item><see cref="WaitForPrefixAsync"/>: the user presses Play once; Steam/Proton build the prefix.</item>
+/// <item><see cref="InstallLoaderAsync"/>: .NET, Reloaded, ASI loader, ReloadedII.json, AppConfig.json.</item>
+/// <item><see cref="EnableAsync"/>: launch options load our proxy; Steam restarted.</item>
+/// </list>
+/// Each stage records itself in <see cref="GameRegistry"/> only after its work is on disk.
+/// </summary>
+public sealed class GameSetup
+{
+    private readonly SteamInstall _steam;
+    private readonly ISteamControl _control;
+    private readonly HostLayout _layout;
+    private readonly ProfileStore _profiles;
+    private readonly GameRegistry _registry;
+
+    /// <summary>Creates a setup runner.</summary>
+    public GameSetup(SteamInstall steam, ISteamControl control, HostLayout layout, ProfileStore profiles, GameRegistry registry)
+    {
+        _steam = steam;
+        _control = control;
+        _layout = layout;
+        _profiles = profiles;
+        _registry = registry;
+    }
+
+    /// <summary>
+    /// Checks the exe and the Steam side and decides what setup will do. Changes nothing.
+    /// </summary>
+    /// <param name="identity">From <see cref="ExeIdentifier.IdentifyAsync"/>.</param>
+    /// <param name="name">Library name; usually the index's <c>AppName</c>, else the exe's name.</param>
+    /// <param name="account">A specific Steam account, or null for the most recent.</param>
+    /// <exception cref="SetupBlockedException">SafeDisc, unsupported exe, missing data folders, no usable proxy.</exception>
+    /// <exception cref="AccountChoiceException">The Steam account must be chosen by the user.</exception>
+    public SetupPlan Prepare(ExeIdentity identity, string name, uint? account = null)
+    {
+        if (identity.Pe.SafeDiscProtected)
+            throw new SetupBlockedException(
+                $"{Path.GetFileName(identity.ExePath)} is protected by SafeDisc, which Proton can't run. " +
+                "Choose an unprotected copy of the game's exe that you already own.");
+        if (identity.Pe.Architecture is not (PeArchitecture.X86 or PeArchitecture.X64))
+            throw new SetupBlockedException($"{Path.GetFileName(identity.ExePath)} isn't a 32-bit or 64-bit Windows game.");
+
+        var profile = _profiles.Find(identity.AppId);
+        var gameDir = Path.GetDirectoryName(identity.ExePath)!;
+        foreach (var required in profile?.RequiredRelativeDirs ?? [])
+            if (FindCaseInsensitive(gameDir, required, directory: true) == null)
+                throw new SetupBlockedException($"The game folder has no \"{required}\" folder next to the exe. Is the install complete?");
+
+        var proxies = ProxySelector.Candidates(identity.Imports, identity.Pe.Architecture, profile?.PreferredProxy);
+        if (proxies.Count == 0)
+            throw new SetupBlockedException($"{Path.GetFileName(identity.ExePath)} loads none of the DLLs Reloaded's ASI loader can use under Proton.");
+
+        var steamAccount = _steam.ChooseAccount(account);
+
+        // Adopt rather than duplicate: sh-pc-installer's recorded shortcut first, else an existing entry for this exe.
+        uint? adopt = null;
+        var manifest = ShinstallManifest.TryLoad(gameDir)?.SteamShortcut;
+        var shortcuts = _steam.ListShortcuts(steamAccount.Id);
+        if (manifest != null && manifest.Account == steamAccount.Id && shortcuts.Any(s => s.AppId == manifest.AppId))
+            adopt = manifest.AppId;
+        else
+            adopt = shortcuts.FirstOrDefault(s => s.ExeField.Trim('"') == identity.ExePath)?.AppId;
+
+        var warnings = new List<string>();
+        if (!identity.Recognised)
+            warnings.Add(identity.IndexMatches.Count > 0
+                ? "This exe's version isn't the one Reloaded's community lists for this game; some mods may not work."
+                : "This game isn't in Reloaded's community index; mods aren't listed for it and the exe is unverified.");
+
+        var conflicts = (profile?.ConflictFiles ?? [])
+            .Select(c => (Conflict: c, Path: FindCaseInsensitive(gameDir, c.Path, directory: false)))
+            .Where(c => c.Path != null)
+            .Select(c => new FoundConflict(c.Path!, c.Conflict))
+            .ToList();
+
+        return new SetupPlan
+        {
+            Identity = identity,
+            Name = name,
+            Profile = profile,
+            ProxyCandidates = proxies,
+            Account = steamAccount,
+            AdoptAppId = adopt,
+            CompatToolChoices = _steam.CompatTools().Choices(),
+            Conflicts = conflicts,
+            Warnings = warnings,
+        };
+    }
+
+    /// <summary>Applies a conflict's fix (rename to <c>.disabled</c>, or move to the app's backup folder).</summary>
+    public string FixConflict(FoundConflict found)
+    {
+        var target = found.Conflict.Action switch
+        {
+            ConflictAction.Disable => found.FullPath + ".disabled",
+            _ => Path.Combine(_layout.DataRoot, "Backup", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"), Path.GetFileName(found.FullPath)),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Move(found.FullPath, target, overwrite: false);
+        return target;
+    }
+
+    /// <summary>
+    /// Stage 1: adds the shortcut (or adopts the existing one) mapped to <paramref name="compatTool"/>, writes the
+    /// profile's default files (e.g. Heroes' <c>sonic_h.ini</c>) into the prefix folder before the first launch,
+    /// and restarts Steam if it was running. Launch options stay empty until <see cref="EnableAsync"/>.
+    /// </summary>
+    public async Task<GameRecord> AddToSteamAsync(SetupPlan plan, string compatTool, CancellationToken token = default)
+    {
+        var wasRunning = await _control.CloseAsync(token);
+        try
+        {
+            uint appId;
+            if (plan.AdoptAppId is { } adopted)
+            {
+                appId = adopted;
+            }
+            else
+            {
+                var gameDir = Path.GetDirectoryName(plan.Identity.ExePath)!;
+                appId = _steam.AddShortcut(plan.Account.Id, new Shortcut(plan.Name, plan.Identity.ExePath, gameDir), compatTool);
+            }
+
+            if (plan.Profile != null)
+                DefaultFiles.WriteIfMissing(plan.Profile, _profiles, _steam.AppDataDir(appId));
+
+            var record = new GameRecord
+            {
+                AppId = plan.Identity.AppId,
+                Name = plan.Name,
+                ExePath = plan.Identity.ExePath,
+                SteamAppId = appId,
+                Account = plan.Account.Id,
+                Architecture = plan.Identity.Pe.Architecture,
+                Proxy = plan.ProxyCandidates[0],
+                CompatTool = plan.AdoptAppId == null ? compatTool : null,
+                Adopted = plan.AdoptAppId != null,
+                LaunchOptionsExtra = plan.Profile?.LaunchOptionsExtra,
+                Stage = _steam.PrefixReady(appId) ? SetupStage.PrefixReady : SetupStage.ShortcutAdded,
+            };
+            _registry.Upsert(record);
+            return record;
+        }
+        finally
+        {
+            if (wasRunning)
+                _control.Start();
+        }
+    }
+
+    /// <summary>
+    /// Stage 2: waits until Proton has built the prefix (the user pressed Play once and quit). Returns at once if it
+    /// already exists, e.g. for an adopted install that has been played.
+    /// </summary>
+    public async Task<GameRecord> WaitForPrefixAsync(GameRecord record, TimeSpan pollInterval, CancellationToken token)
+    {
+        while (!_steam.PrefixReady(record.SteamAppId))
+            await Task.Delay(pollInterval, token);
+
+        if (record.Stage >= SetupStage.PrefixReady)
+            return record;
+        var updated = record with { Stage = SetupStage.PrefixReady };
+        _registry.Upsert(updated);
+        return updated;
+    }
+
+    /// <summary>
+    /// Stage 3: installs the shared Reloaded release (once), .NET into this prefix (if missing), deploys the ASI
+    /// loader, and writes <c>ReloadedII.json</c> and <c>AppConfig.json</c>. Safe to re-run (Repair).
+    /// </summary>
+    public async Task<GameRecord> InstallLoaderAsync(GameRecord record, HttpClient http, LoaderRelease release,
+        string? appArguments = null, IProgress<(string Step, double Progress)>? progress = null, CancellationToken token = default)
+    {
+        if (!_steam.PrefixReady(record.SteamAppId))
+            throw new SetupBlockedException("The game's Proton prefix doesn't exist yet. Start the game once from Steam, then quit it.");
+
+        var pfx = Path.Combine(_steam.PrefixDir(record.SteamAppId), "pfx");
+
+        if (!LoaderInstaller.IsInstalled(_layout, release))
+            await LoaderInstaller.InstallAsync(http, _layout, release, Report(progress, "Reloaded"), token);
+
+        if (!DotNetRuntimeInstaller.IsInstalled(pfx, record.Architecture))
+            await DotNetRuntimeInstaller.InstallAsync(http, pfx, record.Architecture,
+                Path.Combine(_layout.DataRoot, ".download-dotnet"), Report(progress, ".NET"), token);
+
+        progress?.Report(("ASI loader", 0));
+        AsiDeployer.Deploy(record.ExePath, record.Architecture, record.Proxy, _layout);
+        LoaderConfigWriter.Write(_steam.AppDataDir(record.SteamAppId), _layout);
+        AppConfigWriter.Write(_layout, record.AppId, record.Name, record.ExePath, appArguments);
+        foreach (var dir in new[] { _layout.ModsDir, _layout.ModUserConfigDir, _layout.MiscConfigDir, _layout.PluginsDir })
+            Directory.CreateDirectory(dir);
+        progress?.Report(("ASI loader", 1));
+
+        var updated = record with
+        {
+            AppArguments = string.IsNullOrWhiteSpace(appArguments) ? record.AppArguments : appArguments,
+            Stage = record.Stage > SetupStage.LoaderInstalled ? record.Stage : SetupStage.LoaderInstalled,
+        };
+        _registry.Upsert(updated);
+        return updated;
+    }
+
+    /// <summary>
+    /// Stage 4: sets the shortcut's launch options so Wine loads our proxy (<c>WINEDLLOVERRIDES</c>), with the
+    /// profile's extra options and the game's arguments. Closes and restarts Steam around the write.
+    /// </summary>
+    public async Task<GameRecord> EnableAsync(GameRecord record, CancellationToken token = default)
+    {
+        if (record.Stage < SetupStage.LoaderInstalled)
+            throw new SetupBlockedException("Install the loader before enabling mods.");
+
+        var wasRunning = await _control.CloseAsync(token);
+        try
+        {
+            if (!_steam.SetLaunchOptions(record.Account, record.SteamAppId, LaunchOptionsFor(record)))
+                throw new SetupBlockedException($"The Steam shortcut for {record.Name} is gone. Use Repair to add it again.");
+            var updated = record with { Stage = SetupStage.Enabled };
+            _registry.Upsert(updated);
+            return updated;
+        }
+        finally
+        {
+            if (wasRunning)
+                _control.Start();
+        }
+    }
+
+    /// <summary>The launch options for a set-up game.</summary>
+    public static string LaunchOptionsFor(GameRecord record)
+    {
+        var options = ProxySelector.LaunchOptions(record.Proxy, record.LaunchOptionsExtra);
+        return string.IsNullOrWhiteSpace(record.AppArguments) ? options : options + " " + record.AppArguments.Trim();
+    }
+
+    private static IProgress<double>? Report(IProgress<(string, double)>? progress, string step) =>
+        progress == null ? null : new Progress<double>(p => progress.Report((step, p)));
+
+    /// <summary>Finds a relative path under <paramref name="root"/> ignoring case at every step (SteamOS is case-sensitive).</summary>
+    internal static string? FindCaseInsensitive(string root, string relative, bool directory)
+    {
+        var current = root;
+        var parts = relative.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var x = 0; x < parts.Length; x++)
+        {
+            var last = x == parts.Length - 1;
+            if (!Directory.Exists(current))
+                return null;
+            var entries = last && !directory ? Directory.EnumerateFiles(current) : Directory.EnumerateDirectories(current);
+            var match = entries.FirstOrDefault(e => Path.GetFileName(e).Equals(parts[x], StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+                return null;
+            current = match;
+        }
+        return current;
+    }
+}
