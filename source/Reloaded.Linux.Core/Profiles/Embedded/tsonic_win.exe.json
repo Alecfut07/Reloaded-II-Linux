@@ -1,0 +1,34 @@
+// Sonic Heroes PC (2004). Identity (name, hashes, GameBanana id, warnings) comes from the
+// Reloaded community index; this file only holds what the index doesn't carry.
+{
+  "appId": "tsonic_win.exe",
+
+  // Mod ids still to be confirmed against NuGet/GameBanana before the Phase 1 Mods screen uses them.
+  "featuredMods": [
+    { "name": "Heroes Graphics Essentials", "modId": "sonicheroes.essentials.graphics" },
+    { "name": "Heroes Controller Hook", "modId": "sonicheroes.controller.hook" }
+  ],
+
+  // Heroes imports DirectSound; d3d8 is supplied by DXVK in Proton and must not be the proxy.
+  "preferredProxy": "dsound",
+
+  "conflictFiles": [
+    {
+      "path": "scripts/SonicHeroes.WidescreenFix.asi",
+      "warning": "WidescreenFix conflicts with Reloaded mods (Graphics Essentials covers widescreen).",
+      "action": "disable"
+    }
+  ],
+
+  // Saves (SONICHEROES_00, ...) and sonic_h.ini. Note the case: "Sega".
+  "saveDirs": [ "Sega/SONICHEROES" ],
+
+  // Byte-identical to sh-pc-installer's ini::default_contents() (CRLF, Language 1 = English).
+  // Without it the game boots in Japanese (Language 0). The game never writes this file.
+  "defaultFiles": [
+    { "path": "Sega/SONICHEROES/sonic_h.ini", "resource": "tsonic_win.exe/sonic_h.ini" }
+  ],
+
+  // The game opens ./dvdroot relative to its working directory (Steam's "Start In").
+  "requiredRelativeDirs": [ "dvdroot" ]
+}

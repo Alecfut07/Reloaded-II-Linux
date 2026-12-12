@@ -1,0 +1,77 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Reloaded.Linux.Core.Profiles;
+
+/// <summary>
+/// Optional per-game data the community index doesn't carry. A game without a profile still works
+/// with generic defaults. Profiles are data, not code: embedded JSON, overridable from the user's
+/// <c>Profiles/</c> folder.
+/// </summary>
+public sealed record GameProfile
+{
+    /// <summary>Reloaded AppId (lowercase exe file name), e.g. <c>tsonic_win.exe</c>.</summary>
+    public required string AppId { get; init; }
+
+    /// <summary>Extra xxHash64 hashes (hex) to accept besides the community index's.</summary>
+    public List<string> Hashes { get; init; } = [];
+
+    /// <summary>Mods shown under "Featured" on the game page.</summary>
+    public List<FeaturedMod> FeaturedMods { get; init; } = [];
+
+    /// <summary>ASI loader proxy DLL to use instead of the generic pick (without <c>.dll</c>), e.g. <c>dsound</c>.</summary>
+    public string? PreferredProxy { get; init; }
+
+    /// <summary>Files in the game folder that conflict with mod loading.</summary>
+    public List<ConflictFile> ConflictFiles { get; init; } = [];
+
+    /// <summary>Folders relative to <c>%APPDATA%</c> to back up before the prefix is removed or rebuilt.</summary>
+    public List<string> SaveDirs { get; init; } = [];
+
+    /// <summary>
+    /// Files written into the prefix's <c>%APPDATA%</c> if missing, before the first launch.
+    /// Never overwritten. A save dir holding only these, untouched, needs no backup.
+    /// </summary>
+    public List<DefaultFile> DefaultFiles { get; init; } = [];
+
+    /// <summary>Folders that must exist next to the exe (confirms the install and the Start In folder).</summary>
+    public List<string> RequiredRelativeDirs { get; init; } = [];
+
+    /// <summary>Extra launch options placed before <c>%command%</c>, e.g. <c>PROTON_USE_WINED3D=1</c>.</summary>
+    public string? LaunchOptionsExtra { get; init; }
+
+    /// <summary>Serializer options for profile JSON (camelCase, comments and trailing commas allowed).</summary>
+    public static JsonSerializerOptions JsonOptions { get; } = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+}
+
+/// <summary>A mod recommended for a game.</summary>
+/// <param name="Name">Display name.</param>
+/// <param name="ModId">Reloaded mod id, used to resolve the package and its dependencies.</param>
+public sealed record FeaturedMod(string Name, string ModId);
+
+/// <summary>A file in the game folder that conflicts with mod loading.</summary>
+/// <param name="Path">Path relative to the game folder.</param>
+/// <param name="Warning">Text shown to the user.</param>
+/// <param name="Action">What the fix button does.</param>
+public sealed record ConflictFile(string Path, string Warning, ConflictAction Action);
+
+/// <summary>Fix for a <see cref="ConflictFile"/>.</summary>
+public enum ConflictAction
+{
+    /// <summary>Rename to <c>&lt;name&gt;.disabled</c>.</summary>
+    Disable,
+
+    /// <summary>Move to the app's backup folder.</summary>
+    Backup,
+}
+
+/// <summary>A file written into the prefix if missing.</summary>
+/// <param name="Path">Path relative to <c>%APPDATA%</c> (<c>drive_c/users/steamuser/AppData/Roaming</c>).</param>
+/// <param name="Resource">Embedded resource name under <c>Profiles/</c> holding the exact bytes.</param>
+public sealed record DefaultFile(string Path, string Resource);

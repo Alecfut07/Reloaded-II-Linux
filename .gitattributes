@@ -1,1 +1,3 @@
 Source/Reloaded.Mod.Loader.Bootstrapper/nlohmann/* linguist-vendored
+# Byte-exact profile resources (CRLF ini files must not be normalised).
+source/Reloaded.Linux.Core/Profiles/Embedded/** -text
