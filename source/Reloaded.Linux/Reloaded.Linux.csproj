@@ -10,6 +10,8 @@
     <RootNamespace>Reloaded.Linux</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+    <!-- The UI is English-only and compares ordinally; this avoids depending on ICU in the Flatpak runtime. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
     <Description>Reloaded-II Linux: set up Windows games for Reloaded-II mods under Steam Proton.</Description>
   </PropertyGroup>
 

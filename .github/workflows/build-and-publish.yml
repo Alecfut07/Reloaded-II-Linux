@@ -6,6 +6,8 @@ on:
       - '*'
     tags:
       - '*'
+      # Linux app releases have their own workflow (linux-app.yml).
+      - '!linux-v*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:

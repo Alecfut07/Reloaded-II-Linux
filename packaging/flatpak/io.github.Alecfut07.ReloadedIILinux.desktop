@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Reloaded-II Linux
+GenericName=Mod Manager
+Comment=Set up Windows games for Reloaded-II mods under Steam Proton
+Exec=reloaded-ii-linux
+Icon=io.github.Alecfut07.ReloadedIILinux
+Terminal=false
+Categories=Game;Utility;
+Keywords=mods;reloaded;proton;steam;
+StartupWMClass=reloaded-ii-linux

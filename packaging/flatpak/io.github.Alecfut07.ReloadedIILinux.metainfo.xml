@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Alecfut07.ReloadedIILinux</id>
+  <name>Reloaded-II Linux</name>
+  <summary>Set up Windows games for Reloaded-II mods under Steam Proton</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>
+      Reloaded-II Linux adds your Windows games to Steam, prepares their Proton prefix with the Reloaded-II mod
+      loader, and lets you install and switch mods on and off. Steam then starts the game with your mods,
+      including in Steam Deck Game Mode, without this app running.
+    </p>
+    <p>The game must already be installed. This app never downloads, patches or ships game files.</p>
+  </description>
+  <launchable type="desktop-id">io.github.Alecfut07.ReloadedIILinux.desktop</launchable>
+  <url type="homepage">https://github.com/Alecfut07/Reloaded-II-Linux</url>
+  <content_rating type="oars-1.1" />
+  <supports>
+    <control>gamepad</control>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <releases>
+    <release version="0.1.0" date="2026-12-11">
+      <description><p>First test build: non-Steam games, Sonic Heroes profile, mods from files, gamepad navigation.</p></description>
+    </release>
+  </releases>
+</component>

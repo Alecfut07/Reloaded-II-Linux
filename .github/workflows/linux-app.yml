@@ -1,0 +1,100 @@
+name: Linux App
+
+# Tests Reloaded.Linux.Core and the Avalonia app on Linux, then builds the Flatpak bundle.
+# Tags named linux-v* (e.g. linux-v0.1.0) publish a GitHub release with the bundle attached.
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'linux-v*'
+    paths:
+      - 'source/Reloaded.Linux/**'
+      - 'source/Reloaded.Linux.Core/**'
+      - 'source/Reloaded.Linux.Tests/**'
+      - 'source/Reloaded.Mod.Loader.IO/**'
+      - 'source/Reloaded.Mod.Loader.Update/**'
+      - 'source/Reloaded.Mod.Loader.Community/**'
+      - 'packaging/flatpak/**'
+      - '.github/workflows/linux-app.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'source/Reloaded.Linux*/**'
+      - 'packaging/flatpak/**'
+      - '.github/workflows/linux-app.yml'
+  workflow_dispatch:
+
+env:
+  APP_ID: io.github.Alecfut07.ReloadedIILinux
+  MANIFEST: packaging/flatpak/io.github.Alecfut07.ReloadedIILinux.yml
+  BUNDLE: ReloadedIILinux-x86_64.flatpak
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Test
+        run: dotnet test source/Reloaded.Linux.Tests -c Release --logger "trx;LogFileName=results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results
+          path: source/Reloaded.Linux.Tests/TestResults/
+
+  flatpak:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # attach the bundle to a linux-v* release
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish (self-contained, linux-x64)
+        run: dotnet publish source/Reloaded.Linux -c Release -r linux-x64 --self-contained -o packaging/flatpak/publish
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build "$MANIFEST"
+          flatpak build-bundle repo "$BUNDLE" "$APP_ID" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v5
+        with:
+          name: flatpak-bundle
+          path: ${{ env.BUNDLE }}
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/linux-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.BUNDLE }}
+          prerelease: true
+          body: |
+            Reloaded-II Linux test build.
+
+            Install: download ${{ env.BUNDLE }} and open it with Discover (Steam Deck Desktop Mode) or
+            GNOME Software, or run `flatpak install --user ${{ env.BUNDLE }}`.

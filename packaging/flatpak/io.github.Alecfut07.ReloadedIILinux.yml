@@ -1,0 +1,49 @@
+# Flatpak manifest for Reloaded-II Linux (self-hosted bundle; see the plan's open question on Flathub).
+#
+# The app is published first, outside flatpak-builder:
+#   dotnet publish source/Reloaded.Linux -c Release -r linux-x64 --self-contained -o packaging/flatpak/publish
+# then packaged with:
+#   flatpak-builder --user --install-deps-from=flathub --repo=repo build packaging/flatpak/io.github.Alecfut07.ReloadedIILinux.yml
+# CI does both: .github/workflows/linux-app.yml.
+app-id: io.github.Alecfut07.ReloadedIILinux
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: reloaded-ii-linux
+
+finish-args:
+  # Avalonia 11 draws through X11 (XWayland on Wayland desktops); gamescope provides X11 in Game Mode.
+  - --socket=x11
+  - --share=ipc
+  - --device=dri
+  # Controllers, including Steam Input's virtual pad.
+  - --device=all
+  # GameBanana, NuGet, the community index, Reloaded and .NET downloads.
+  - --share=network
+  # Games, Steam's library files and prefixes live under home and on SD cards; our data lives in
+  # ~/.local/share/ReloadedIILinux, which Proton must see at the same path.
+  - --filesystem=home
+  - --filesystem=/run/media
+  # flatpak-spawn --host: close/start Steam, pgrep, xdg-open steam:// links.
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: reloaded-ii-linux
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/reloaded-ii-linux /app/bin
+      - cp -a publish/. /app/lib/reloaded-ii-linux/
+      - ln -s /app/lib/reloaded-ii-linux/reloaded-ii-linux /app/bin/reloaded-ii-linux
+      - install -Dm644 io.github.Alecfut07.ReloadedIILinux.desktop /app/share/applications/io.github.Alecfut07.ReloadedIILinux.desktop
+      - install -Dm644 io.github.Alecfut07.ReloadedIILinux.metainfo.xml /app/share/metainfo/io.github.Alecfut07.ReloadedIILinux.metainfo.xml
+      - install -Dm644 io.github.Alecfut07.ReloadedIILinux.svg /app/share/icons/hicolor/scalable/apps/io.github.Alecfut07.ReloadedIILinux.svg
+    sources:
+      - type: dir
+        path: publish
+        dest: publish
+      - type: file
+        path: io.github.Alecfut07.ReloadedIILinux.desktop
+      - type: file
+        path: io.github.Alecfut07.ReloadedIILinux.metainfo.xml
+      - type: file
+        path: io.github.Alecfut07.ReloadedIILinux.svg
