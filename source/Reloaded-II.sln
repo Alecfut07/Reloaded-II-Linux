@@ -92,6 +92,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Reloaded.Linux.Core", "Relo
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Reloaded.Linux.Tests", "Reloaded.Linux.Tests\Reloaded.Linux.Tests.csproj", "{17B15002-2238-4FF8-9544-7D8F959C49EA}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Reloaded.Linux", "Reloaded.Linux\Reloaded.Linux.csproj", "{B4C275F3-DCC4-45DE-878D-55DFE09C4985}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -576,6 +578,18 @@ Global
 		{17B15002-2238-4FF8-9544-7D8F959C49EA}.Release|X64+X86.Build.0 = Release|Any CPU
 		{17B15002-2238-4FF8-9544-7D8F959C49EA}.Release-ModLoaderOnly|Any CPU.ActiveCfg = Release|Any CPU
 		{17B15002-2238-4FF8-9544-7D8F959C49EA}.Release-ModLoaderOnly|X64+X86.ActiveCfg = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug|X64+X86.ActiveCfg = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug|X64+X86.Build.0 = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug-ModLoaderOnly|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Debug-ModLoaderOnly|X64+X86.ActiveCfg = Debug|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release|X64+X86.ActiveCfg = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release|X64+X86.Build.0 = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release-ModLoaderOnly|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985}.Release-ModLoaderOnly|X64+X86.ActiveCfg = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -601,6 +615,7 @@ Global
 		{17147B47-9D02-4D39-8B6A-D3C9514333C9} = {A4CECC87-3188-4D37-A64B-D15F5B001A9D}
 		{551AEDB7-7183-4591-B21F-B6E3D9A7D6AC} = {DD253D7D-C68C-4161-ADED-76DD56BB565F}
 		{17B15002-2238-4FF8-9544-7D8F959C49EA} = {DD253D7D-C68C-4161-ADED-76DD56BB565F}
+		{B4C275F3-DCC4-45DE-878D-55DFE09C4985} = {DD253D7D-C68C-4161-ADED-76DD56BB565F}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {29C01A02-5EA4-442B-92BD-67EC119B4356}

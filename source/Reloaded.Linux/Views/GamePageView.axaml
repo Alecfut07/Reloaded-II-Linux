@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             x:Class="Reloaded.Linux.Views.GamePageView"
+             x:DataType="vm:GamePageViewModel">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" Margin="0,0,0,16">
+      <Button Content="‹ Games" Command="{Binding BackCommand}" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1" Classes="title" Text="{Binding Name}" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Classes="accent" Content="Play" FontSize="22" MinWidth="160" Command="{Binding PlayCommand}" />
+    </Grid>
+
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button Content="Install mod from file…" Command="{Binding InstallFromFileCommand}" />
+        <Button Content="Repair" Command="{Binding RepairCommand}" />
+        <Button Content="{Binding RemoveLabel}" Command="{Binding RemoveCommand}" />
+      </StackPanel>
+    </StackPanel>
+
+    <Panel>
+      <TextBlock IsVisible="{Binding !HasMods}" Classes="subtle" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 TextWrapping="Wrap" MaxWidth="640" TextAlignment="Center"
+                 Text="No mods for this game yet. Download one (a .zip or .7z with a ModConfig.json), then choose Install mod from file." />
+      <ScrollViewer IsVisible="{Binding HasMods}">
+        <ItemsControl ItemsSource="{Binding Mods}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ModItem">
+              <Border Background="#1F232B" CornerRadius="10" Padding="20,12">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                  <ToggleSwitch IsChecked="{Binding Enabled}" OnContent="" OffContent="" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Details}" Classes="subtle" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Content="Uninstall" Command="{Binding UninstallCommand}" VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</UserControl>

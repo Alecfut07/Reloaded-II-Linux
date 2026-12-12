@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             x:Class="Reloaded.Linux.Views.GamesView"
+             x:DataType="vm:GamesViewModel">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,20">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Reloaded-II Linux" />
+        <TextBlock Classes="subtle" Text="Mods for your Windows games under Steam Proton" />
+      </StackPanel>
+      <Button Grid.Column="1" Classes="accent" Content="Add game" Command="{Binding AddGameCommand}" VerticalAlignment="Center" />
+    </Grid>
+
+    <TextBlock DockPanel.Dock="Top" Classes="error" Text="{Binding SteamMessage}" IsVisible="{Binding SteamMissing}" Margin="0,0,0,16" />
+
+    <Panel>
+      <TextBlock IsVisible="{Binding !HasGames}" Classes="subtle" TextWrapping="Wrap" MaxWidth="640"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                 Text="No games yet. Choose Add game and point it at your game's .exe — for example Tsonic_win.exe for Sonic Heroes." />
+      <ScrollViewer IsVisible="{Binding HasGames}">
+        <ItemsControl ItemsSource="{Binding Games}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:GameItem">
+              <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="24,16"
+                      Command="{Binding $parent[ItemsControl].((vm:GamesViewModel)DataContext).OpenCommand}"
+                      CommandParameter="{Binding}">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Status}" Classes="subtle" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</UserControl>

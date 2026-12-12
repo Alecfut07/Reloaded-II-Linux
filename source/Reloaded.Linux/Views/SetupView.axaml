@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             x:Class="Reloaded.Linux.Views.SetupView"
+             x:DataType="vm:SetupViewModel">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="title" Text="{Binding Title}" Margin="0,0,0,24" />
+
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="Back to games" Command="{Binding LeaveCommand}" />
+      <Button Content="Try again" Command="{Binding RunCommand}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Button Classes="accent" Content="Play once" Command="{Binding PlayOnceCommand}" IsVisible="{Binding WaitingForFirstLaunch}" />
+      <Button Classes="accent" Content="Done — manage mods" Command="{Binding OpenGameCommand}" IsVisible="{Binding Finished}" />
+    </StackPanel>
+
+    <StackPanel Spacing="18">
+      <ItemsControl ItemsSource="{Binding Steps}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="14" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:StepItem">
+            <Grid ColumnDefinitions="40,*">
+              <TextBlock Text="{Binding Icon}" FontSize="22" />
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="{Binding Title}" FontSize="20" />
+                <TextBlock Text="{Binding Detail}" Classes="subtle" TextWrapping="Wrap"
+                           IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </StackPanel>
+  </DockPanel>
+</UserControl>

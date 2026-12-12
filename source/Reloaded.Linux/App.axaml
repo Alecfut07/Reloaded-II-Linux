@@ -1,0 +1,62 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             xmlns:views="using:Reloaded.Linux.Views"
+             x:Class="Reloaded.Linux.App"
+             RequestedThemeVariant="Dark">
+
+  <!-- Explicit view mapping (no reflection), so it works trimmed and in tests. -->
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:GamesViewModel"><views:GamesView /></DataTemplate>
+    <DataTemplate DataType="vm:AddGameViewModel"><views:AddGameView /></DataTemplate>
+    <DataTemplate DataType="vm:SetupViewModel"><views:SetupView /></DataTemplate>
+    <DataTemplate DataType="vm:GamePageViewModel"><views:GamePageView /></DataTemplate>
+  </Application.DataTemplates>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <!-- Readable from a sofa and on a 7" 1280x800 screen; large targets for touch. -->
+    <Style Selector="Window">
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="30" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.subtle">
+      <Setter Property="Opacity" Value="0.7" />
+    </Style>
+    <Style Selector="TextBlock.warning">
+      <Setter Property="Foreground" Value="#FFC857" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.error">
+      <Setter Property="Foreground" Value="#FF6B6B" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="20,8" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- A thick ring so the controller's current position is always obvious. -->
+    <Style Selector=":is(Control):focus-visible">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border BorderThickness="3" BorderBrush="#4FC3F7" CornerRadius="10" Margin="-4" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+  </Application.Styles>
+</Application>
