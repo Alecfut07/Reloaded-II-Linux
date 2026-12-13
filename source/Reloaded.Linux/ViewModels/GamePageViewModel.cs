@@ -16,8 +16,9 @@ public sealed partial class ModItem : ObservableObject
     private readonly GamePageViewModel _owner;
     private bool _loading = true;
 
-    public ModItem(GamePageViewModel owner, InstalledMod mod, bool hasSettings)
+    public ModItem(GamePageViewModel owner, InstalledMod mod, bool hasSettings, IReadOnlyList<string> addons)
     {
+        Addons = addons.Count > 0 ? "Add-ons: " + string.Join(", ", addons) : null;
         _owner = owner;
         Mod = mod;
         Id = mod.Config.ModId;
@@ -35,6 +36,10 @@ public sealed partial class ModItem : ObservableObject
     public string Details { get; }
     public string Description { get; }
     public bool HasSettings { get; }
+
+    /// <summary>Add-ons copied into this mod (e.g. "Add-ons: 4x GUI textures (main)"), or null.</summary>
+    public string? Addons { get; }
+    public bool HasAddons => Addons != null;
 
     [ObservableProperty]
     private bool _enabled;
@@ -79,6 +84,9 @@ public sealed partial class ModItem : ObservableObject
     private void Settings() => _owner.OpenSettings(this);
 
     [RelayCommand]
+    private void RemoveAddons() => _owner.RemoveAddons(this);
+
+    [RelayCommand]
     private void Uninstall() => _owner.Uninstall(this);
 }
 
@@ -97,6 +105,8 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         _record = services.Registry.Find(record.SteamAppId) ?? record;
         _profile = services.Profiles.Find(record.AppId);
         Reload();
+        if (ModSettings.RuntimeDirectory == null)
+            Error = "Mod settings can't be shown in this build of the app (its .NET files aren't on disk). Please report this.";
     }
 
     public string Name => _record.Name;
@@ -140,7 +150,8 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     {
         Mods.Clear();
         foreach (var mod in _services.Mods.ForGame(_record.AppId))
-            Mods.Add(new ModItem(this, mod, ModSettings.Read(_services.Layout, mod.Folder, mod.Config) != null));
+            Mods.Add(new ModItem(this, mod, ModSettings.Read(_services.Layout, mod.Folder, mod.Config) != null,
+                _services.Mods.Addons.List(mod.Config.ModId).Select(a => a.Label).ToList()));
         OnPropertyChanged(nameof(HasMods));
         OnPropertyChanged(nameof(GameFilesText));
         OnPropertyChanged(nameof(HasGameFiles));
@@ -250,6 +261,21 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         _nav.Navigate(new ModSettingsViewModel(mod.Name, schema, () => _nav.Navigate(new GamePageViewModel(_services, _nav, _record))));
     }
 
+    internal void RemoveAddons(ModItem mod)
+    {
+        Error = null;
+        try
+        {
+            _services.Mods.RemoveAddons(mod.Id);
+            Status = $"Removed the add-ons from {mod.Name}; its own files are back.";
+            Reload();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Error = e.Message;
+        }
+    }
+
     internal void Uninstall(ModItem mod)
     {
         var dependents = _services.Mods.Dependents(mod.Id);
@@ -303,6 +329,9 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
                     var installedText = names.Count > 0
                         ? $"Installed {string.Join(", ", names)}."
                         : $"Installed {string.Join(", ", ids)}, but it isn't made for this game, so it isn't listed here.";
+                    var withAddons = ids.Where(id => _services.Mods.Addons.List(id).Count > 0).ToList();
+                    if (withAddons.Count > 0)
+                        installedText += $" Its add-ons were put back ({string.Join(", ", withAddons.SelectMany(id => _services.Mods.Addons.List(id)).Select(a => a.Label))}).";
                     var dependencies = await DownloadDependenciesAsync(ids);
                     Status = $"{installedText}{dependencies} Switch it on below.";
                     break;

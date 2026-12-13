@@ -402,6 +402,17 @@ public sealed class ScreenTests : IDisposable
             "Redirector", "dvdroot", "advertise", "adv_save.one")));
         var back = Assert.IsType<GamePageViewModel>(nav.Page);
         Assert.Contains("Copied 2 file(s)", back.Status);
+        var wrRow = back.Mods.Single(m => m.Id == "sonicheroes.guis.widescreenrevamp");
+        Assert.Equal("Add-ons: 4x GUI textures (main), Add-on: Sonic's silhouette icons (optional)", wrRow.Addons);
+        Show(back, "11-game-addons");
+
+        // Act 4: remove them from the mod row
+        wrRow.RemoveAddonsCommand.Execute(null);
+
+        // Assert 4
+        Assert.Equal("original", File.ReadAllText(Path.Combine(_services.Layout.ModsDir, "sonicheroes.guis.widescreenrevamp",
+            "Redirector", "dvdroot", "advertise", "adv_save.one")));
+        Assert.False(back.Mods.Single(m => m.Id == "sonicheroes.guis.widescreenrevamp").HasAddons);
     }
 
     [AvaloniaFact]

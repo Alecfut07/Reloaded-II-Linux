@@ -150,9 +150,10 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
         ? $"This isn't a Reloaded mod. It holds files that go next to {Path.GetFileName(_record.ExePath)} in the game folder:"
         : Pack != null
             ? $"{_archive.FileName} is an add-on for mods you install separately: its folders are copied over those mods' files, " +
-              "as its author describes. Choose the parts you want. Reinstall a mod to undo."
+              "as its author describes. Choose the parts you want. They're put back if you update those mods, and " +
+              "Remove add-ons on the mod undoes them."
             : "This isn't a Reloaded mod. It holds folders of files to copy into a mod you have installed (later folders replace " +
-              "earlier ones' files). Pick the folders and the mod each goes into. Reinstall that mod to undo.";
+              "earlier ones' files). Pick the folders and the mod each goes into. Remove add-ons on that mod undoes it.";
 
     public string GameFilesText => string.Join("\n", _archive.GameFiles);
 
@@ -195,7 +196,8 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
                     Error = "Choose at least one folder.";
                     return;
                 }
-                var count = _services.Mods.InstallAddon(chosen);
+                var labels = Parts.ToDictionary(p => p.Part, p => p.Recipe?.Label);
+                var count = _services.Mods.InstallAddon(chosen, _archive.FileName, part => labels.GetValueOrDefault(part));
                 status = $"Copied {count} file(s) from {string.Join(", ", chosen.Select(c => c.Part.Name))}.";
             }
 

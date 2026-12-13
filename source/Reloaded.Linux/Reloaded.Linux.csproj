@@ -13,7 +13,14 @@
     <!-- The UI is English-only and compares ordinally; this avoids depending on ICU in the Flatpak runtime. -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <Description>Reloaded-II Linux: set up Windows games for Reloaded-II mods under Steam Proton.</Description>
+    <!-- Mod settings are read from mod DLLs against the .NET base library files on disk (ModSettings.RuntimeDirectory);
+         single-file publishing packs those into the executable and would hide every mod's settings. -->
+    <PublishSingleFile>false</PublishSingleFile>
   </PropertyGroup>
+
+  <Target Name="ForbidSingleFile" BeforeTargets="Build;Publish" Condition="'$(PublishSingleFile)' == 'true'">
+    <Error Text="Reloaded-II Linux can't be published single-file: mod settings need the .NET base library files on disk (see ModSettings.RuntimeDirectory)." />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.23" />

@@ -20,6 +20,8 @@ public sealed record HostLayout(string DataRoot)
     public string MiscConfigDir => Path.Combine(DataRoot, "User", "Misc");
     /// <summary>Loader plugins.</summary>
     public string PluginsDir => Path.Combine(DataRoot, "Plugins");
+    /// <summary>Add-ons applied to mods, kept so they survive a mod's reinstall (see <c>AddonStore</c>).</summary>
+    public string AddonsDir => Path.Combine(DataRoot, "Addons");
     /// <summary>Save backups, per AppId and UTC date.</summary>
     public string SavesBackupDir => Path.Combine(DataRoot, "Saves");
     /// <summary>User/community game profiles that override the embedded ones.</summary>

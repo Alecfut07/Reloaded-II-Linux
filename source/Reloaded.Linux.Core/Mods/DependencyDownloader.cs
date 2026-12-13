@@ -114,7 +114,10 @@ public sealed class DependencyDownloader
                 {
                     await package.DownloadAsync(_modsDir, slice, token);
                     if (package.Id != null)
+                    {
                         installedIds.Add(package.Id);
+                        _mods.ReapplyAddons([package.Id]);
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

@@ -92,6 +92,20 @@ public static class ModSettings
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     /// <summary>
+    /// The folder with the .NET base library files (<c>System.Private.CoreLib.dll</c>, <c>System.Runtime.dll</c>, …)
+    /// that a mod's DLL is read against, or null when they aren't on disk. A normal (folder) publish, like the
+    /// Flatpak's, has them next to the app; a single-file publish packs them into the executable, and then no mod
+    /// shows settings. The app's project forbids single-file publishing for this reason.
+    /// </summary>
+    public static string? RuntimeDirectory { get; } = new[]
+        {
+            RuntimeEnvironment.GetRuntimeDirectory(),
+            Path.GetDirectoryName(typeof(object).Assembly.Location),
+            AppContext.BaseDirectory,
+        }
+        .FirstOrDefault(d => !string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "System.Private.CoreLib.dll")));
+
+    /// <summary>
     /// The mod's settings, or null when it has none we can show (no managed DLL, no <c>Configurable</c> class, or a
     /// custom settings window, like Heroes Controller Hook's).
     /// </summary>
@@ -103,7 +117,9 @@ public static class ModSettings
 
         try
         {
-            var paths = Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll").ToList();
+            if (RuntimeDirectory == null)
+                return null;
+            var paths = Directory.GetFiles(RuntimeDirectory, "*.dll").ToList();
             var names = new HashSet<string>(paths.Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
             foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(dll)!, "*.dll"))
                 if (names.Add(Path.GetFileName(file)))

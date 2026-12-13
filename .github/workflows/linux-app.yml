@@ -70,6 +70,10 @@ jobs:
       - name: Publish (self-contained, linux-x64)
         run: dotnet publish source/Reloaded.Linux -c Release -r linux-x64 --self-contained -o packaging/flatpak/publish
 
+      # Mod settings read mod DLLs against these files (ModSettings.RuntimeDirectory); fail here, not on a Deck.
+      - name: Check the .NET base library is in the publish folder
+        run: test -f packaging/flatpak/publish/System.Private.CoreLib.dll && test -f packaging/flatpak/publish/System.Runtime.dll
+
       - name: Install flatpak-builder
         run: |
           sudo apt-get update

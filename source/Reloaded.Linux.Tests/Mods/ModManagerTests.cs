@@ -233,4 +233,65 @@ public sealed class ModManagerTests : IDisposable
         Assert.Equal("bare", File.ReadAllText(Path.Combine(advertise, "adv_help.one"))); // a part named like the mod's own folder goes into it
         Assert.False(File.Exists(Path.Combine(_layout.ModsDir, "sonicheroes.guis.widescreenrevamp", "_Use this if you want.txt")));
     }
+
+    [Fact]
+    public async Task AddonsSurviveAModUpdateAndCanBeRemoved()
+    {
+        // Arrange: Widescreen Revamp 1.0 and a 4x pack applied over it
+        string Wr(string version, string save) => Archive($"wr-{version}.zip",
+            ("ModConfig.json", ModConfig("sonicheroes.guis.widescreenrevamp", "Widescreen Revamp", ["tsonic_win.exe"])),
+            ("Redirector/dvdroot/advertise/adv_save.one", save),
+            ("Redirector/dvdroot/advertise/adv_help.one", "help " + version));
+        await _mods.InstallFromArchiveAsync(Wr("1.0", "save 1.0"));
+        using var pack = await _mods.OpenArchiveAsync(Archive("gui4x.zip",
+            ("00a_main/Redirector/dvdroot/advertise/adv_save.one", "4x"),
+            ("00a_main/Redirector/dvdroot/advertise/adv_new.one", "new"),
+            ("00b_sonic/Redirector/dvdroot/advertise/adv_save.one", "sonic")));
+        _mods.InstallAddon(pack.Parts.Select(p => (p, "sonicheroes.guis.widescreenrevamp")), "gui4x.zip",
+            p => p.Name == "00a_main" ? "4x GUI textures (main)" : null);
+        var advertise = Path.Combine(_layout.ModsDir, "sonicheroes.guis.widescreenrevamp", "Redirector", "dvdroot", "advertise");
+        string Read(string name) => File.ReadAllText(Path.Combine(advertise, name));
+
+        // Act 1: the mod is updated (its folder is replaced)
+        await _mods.InstallFromArchiveAsync(Wr("2.0", "save 2.0"));
+
+        // Assert 1: add-ons back on top of the new version, in order
+        Assert.Equal(("sonic", "new", "help 2.0"), (Read("adv_save.one"), Read("adv_new.one"), Read("adv_help.one")));
+        Assert.Equal(["4x GUI textures (main)", "00b_sonic"], _mods.Addons.List("sonicheroes.guis.widescreenrevamp").Select(a => a.Label));
+
+        // Act 2: remove the add-ons
+        _mods.RemoveAddons("sonicheroes.guis.widescreenrevamp");
+
+        // Assert 2: the 2.0 files are back and the add-on's own file is gone
+        Assert.Equal("save 2.0", Read("adv_save.one"));
+        Assert.False(File.Exists(Path.Combine(advertise, "adv_new.one")));
+        Assert.Empty(_mods.Addons.List("sonicheroes.guis.widescreenrevamp"));
+
+        // Act 3: apply again, then uninstall the mod
+        _mods.InstallAddon([(pack.Parts[0], "sonicheroes.guis.widescreenrevamp")], "gui4x.zip");
+        _mods.Uninstall("sonicheroes.guis.widescreenrevamp");
+        await _mods.InstallFromArchiveAsync(Wr("3.0", "save 3.0"));
+
+        // Assert 3: uninstalling forgot them, so a fresh install is plain
+        Assert.Equal("save 3.0", Read("adv_save.one"));
+        Assert.Empty(_mods.Addons.List("sonicheroes.guis.widescreenrevamp"));
+    }
+
+    [Fact]
+    public async Task ApplyingTheSameFolderAgainReplacesIt()
+    {
+        // Arrange
+        await _mods.InstallFromArchiveAsync(Archive("wr.zip",
+            ("ModConfig.json", ModConfig("wr", "WR", ["tsonic_win.exe"])), ("a.one", "original")));
+        using var v1 = await _mods.OpenArchiveAsync(Archive("p1.zip", ("00a_main/a.one", "v1")));
+        using var v2 = await _mods.OpenArchiveAsync(Archive("p2.zip", ("00a_main/a.one", "v2")));
+
+        // Act
+        _mods.InstallAddon([(v1.Parts[0], "wr")]);
+        _mods.InstallAddon([(v2.Parts[0], "wr")]);
+        _mods.RemoveAddons("wr");
+
+        // Assert: one entry while applied; the original (not v1) restored after
+        Assert.Equal("original", File.ReadAllText(Path.Combine(_layout.ModsDir, "wr", "a.one")));
+    }
 }

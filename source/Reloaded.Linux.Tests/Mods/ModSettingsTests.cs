@@ -119,6 +119,14 @@ namespace Reloaded.Linux.Tests.Mods
         }
 
         [Fact]
+        public void RuntimeLibraryFilesAreFound()
+        {
+            // Act & Assert: without them no mod shows settings (e.g. after a single-file publish)
+            Assert.NotNull(ModSettings.RuntimeDirectory);
+            Assert.True(File.Exists(Path.Combine(ModSettings.RuntimeDirectory, "System.Runtime.dll")));
+        }
+
+        [Fact]
         public void ModWithoutManagedDllHasNoSettings()
         {
             // Act & Assert

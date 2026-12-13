@@ -134,6 +134,7 @@ public sealed class ModManager(HostLayout layout)
         var ids = archive.ModConfigs.Select(c => c.Config.ModId).ToList();
         Directory.CreateDirectory(layout.ModsDir);
         await WebDownloadablePackage.CopyPackagesFromExtractFolderToTargetDir(layout.ModsDir, archive.Root, token);
+        ReapplyAddons(ids);
         return ids;
     }
 
@@ -167,50 +168,56 @@ public sealed class ModManager(HostLayout layout)
         return slash < 0 ? relative : relative[(slash + 1)..];
     }
 
+    /// <summary>Add-ons applied to installed mods.</summary>
+    public AddonStore Addons { get; } = new(layout.AddonsDir);
+
     /// <summary>
-    /// Copies add-on parts into installed mods' folders, in the order given, overwriting files (so later parts win).
+    /// Copies add-on parts into installed mods' folders, in the order given, overwriting files (so later parts win),
+    /// and remembers them so they come back after the mod is reinstalled or updated (<see cref="AddonStore"/>).
     /// A part named like one of the mod's own top folders (e.g. <c>Redirector</c>) goes into that folder; any other
-    /// part's contents go into the mod's root. Text files at a part's root (readmes) are skipped. Reinstall the mod
-    /// to undo. Returns the number of files copied.
+    /// part's contents go into the mod's root. Text files at a part's root (readmes) are skipped. Returns the number
+    /// of files copied.
     /// </summary>
+    /// <param name="parts">Parts and the mod each goes into.</param>
+    /// <param name="source">The archive's file name, remembered with the parts.</param>
+    /// <param name="label">Display name for a part (a known pack's label); its folder name when null.</param>
     /// <exception cref="InvalidOperationException">A target mod isn't installed.</exception>
-    public int InstallAddon(IEnumerable<(AddonPart Part, string TargetModId)> parts)
+    public int InstallAddon(IEnumerable<(AddonPart Part, string TargetModId)> parts, string source = "", Func<AddonPart, string?>? label = null)
     {
         var mods = All();
         var copied = 0;
         foreach (var (part, targetId) in parts)
         {
-            var target = mods.FirstOrDefault(m => m.Config.ModId.Equals(targetId, StringComparison.OrdinalIgnoreCase)).Folder
-                         ?? throw new InvalidOperationException($"Mod {targetId} isn't installed.");
-            var ownFolder = Directory.EnumerateDirectories(target)
-                .FirstOrDefault(d => Path.GetFileName(d).Equals(part.Name, StringComparison.OrdinalIgnoreCase));
-            var destination = ownFolder ?? target;
-
-            foreach (var file in part.Files)
-            {
-                if (!file.Contains('/') && Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var to = Path.GetFullPath(Path.Combine(destination, file));
-                if (!to.StartsWith(Path.GetFullPath(target) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                    throw new InvalidDataException($"\"{file}\" would be copied outside the mod's folder.");
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Copy(Path.Combine(part.Path, file), ExistingSpelling(to), overwrite: true);
-                copied++;
-            }
+            var target = mods.FirstOrDefault(m => m.Config.ModId.Equals(targetId, StringComparison.OrdinalIgnoreCase));
+            if (target.Folder == null)
+                throw new InvalidOperationException($"Mod {targetId} isn't installed.");
+            copied += Addons.Apply(target.Config.ModId, target.Folder, part, label?.Invoke(part), source);
         }
         return copied;
     }
 
-    /// <summary>
-    /// The path with the real on-disk spelling of its file name when one differs only by case, so an add-on's
-    /// <c>ADV_SAVE.ONE</c> replaces the mod's <c>adv_save.one</c> instead of sitting next to it (the game, under
-    /// Wine, would see two files with one name).
-    /// </summary>
-    private static string ExistingSpelling(string path)
+    /// <summary>Takes a mod's add-ons out again, restoring the files they replaced.</summary>
+    public void RemoveAddons(string modId)
     {
-        var dir = Path.GetDirectoryName(path)!;
-        var name = Path.GetFileName(path);
-        return Directory.EnumerateFiles(dir).FirstOrDefault(f => Path.GetFileName(f).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? path;
+        var mod = All().FirstOrDefault(m => m.Config.ModId.Equals(modId, StringComparison.OrdinalIgnoreCase));
+        if (mod.Folder != null)
+            Addons.Remove(mod.Config.ModId, mod.Folder);
+        else
+            Addons.Forget(modId);
+    }
+
+    /// <summary>
+    /// Puts remembered add-ons back into mods whose folders were just replaced (reinstall, update, download).
+    /// Returns the ids of mods that got add-ons back.
+    /// </summary>
+    public List<string> ReapplyAddons(IEnumerable<string> modIds)
+    {
+        var folders = All().ToDictionary(m => m.Config.ModId, m => m.Folder, StringComparer.OrdinalIgnoreCase);
+        var done = new List<string>();
+        foreach (var id in modIds)
+            if (folders.TryGetValue(id, out var folder) && Addons.Reapply(id, folder) > 0)
+                done.Add(id);
+        return done;
     }
 
     /// <summary>
@@ -301,6 +308,7 @@ public sealed class ModManager(HostLayout layout)
         }
 
         Directory.Delete(mod.Folder, recursive: true);
+        Addons.Forget(mod.Config.ModId);
         return true;
     }
 

@@ -49,12 +49,14 @@
                   <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Details}" Classes="subtle" />
+                    <TextBlock Text="{Binding Addons}" Classes="subtle" TextWrapping="Wrap" IsVisible="{Binding HasAddons}" />
                     <TextBlock Text="{Binding Note}" Classes="warning" IsVisible="{Binding HasNote}" />
                   </StackPanel>
                   <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button Name="MoveUp" Content="▲" MinWidth="52" Padding="8" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" ToolTip.Tip="Load earlier" />
                     <Button Name="MoveDown" Content="▼" MinWidth="52" Padding="8" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" ToolTip.Tip="Load later" />
                     <Button Content="Settings" Command="{Binding SettingsCommand}" IsVisible="{Binding HasSettings}" />
+                    <Button Content="Remove add-ons" Command="{Binding RemoveAddonsCommand}" IsVisible="{Binding HasAddons}" />
                     <Button Content="Uninstall" Command="{Binding UninstallCommand}" />
                   </StackPanel>
                 </Grid>
