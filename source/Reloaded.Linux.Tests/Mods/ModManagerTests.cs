@@ -74,7 +74,7 @@ public sealed class ModManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task EnableBringsInstalledDependenciesFirst()
+    public async Task EnableAlsoEnablesInstalledDependenciesAndKeepsTheListOrder()
     {
         // Arrange
         await InstallStandardSet();
@@ -86,7 +86,9 @@ public sealed class ModManagerTests : IDisposable
         Assert.Equal(["reloaded.sharedlib.hooks", "heroes.graphics"], result.Enabled);
         Assert.Empty(result.MissingDependencies);
         var app = AppConfigWriter.Read(_layout, "tsonic_win.exe")!;
-        Assert.Equal(["reloaded.sharedlib.hooks", "heroes.graphics"], app.SortedMods);
+        // The visible order (by name until the user moves something); the loader itself starts dependencies first.
+        Assert.Equal(["heroes.graphics", "reloaded.sharedlib.hooks"], app.SortedMods);
+        Assert.Equal(["heroes.graphics", "reloaded.sharedlib.hooks"], app.EnabledMods);
         Assert.Empty(AppConfigWriter.Read(_layout, "other.exe")!.EnabledMods); // other games untouched
         Assert.Empty(_mods.Enable("tsonic_win.exe", "heroes.graphics").Enabled); // idempotent
     }
@@ -143,5 +145,92 @@ public sealed class ModManagerTests : IDisposable
         var folder = Path.Combine(_layout.ModsDir, "m");
         Assert.True(File.Exists(Path.Combine(folder, "new.txt")));
         Assert.False(File.Exists(Path.Combine(folder, "old.txt")));
+    }
+
+    [Fact]
+    public async Task MoveChangesLoadOrderAndEnabledModsFollowIt()
+    {
+        // Arrange
+        await InstallStandardSet();
+        await _mods.InstallFromArchiveAsync(Archive("fe.zip", ("ModConfig.json", ModConfig("sonicheroes.utils.fixededition", "SH:FE", ["tsonic_win.exe"]))));
+        _mods.Enable("tsonic_win.exe", "heroes.graphics");
+        _mods.Enable("tsonic_win.exe", "sonicheroes.utils.fixededition");
+
+        // Act
+        var index = _mods.Move("tsonic_win.exe", "sonicheroes.utils.fixededition", 0);
+
+        // Assert
+        Assert.Equal(0, index);
+        Assert.Equal(["SH:FE", "Graphics", "Hooks"], _mods.ForGame("tsonic_win.exe").Select(m => m.Config.ModName));
+        var app = AppConfigWriter.Read(_layout, "tsonic_win.exe")!;
+        Assert.Equal(["sonicheroes.utils.fixededition", "heroes.graphics", "reloaded.sharedlib.hooks"], app.EnabledMods);
+        Assert.Equal(-1, _mods.Move("tsonic_win.exe", "other.mod", 0)); // not this game's
+        Assert.Equal(2, _mods.Move("tsonic_win.exe", "sonicheroes.utils.fixededition", 99)); // clamped
+        Assert.Equal("SH:FE", _mods.ForGame("tsonic_win.exe")[^1].Config.ModName);
+    }
+
+    [Fact]
+    public async Task LowercaseModConfigIsFound()
+    {
+        // Act: SH:FE ships "modconfig.json"
+        var ids = await _mods.InstallFromArchiveAsync(Archive("fe.7z",
+            ("modconfig.json", ModConfig("sonicheroes.utils.fixededition", "SH:FE", ["tsonic_win.exe"])), ("bridge.dll", "dll")));
+
+        // Assert
+        Assert.Equal(["sonicheroes.utils.fixededition"], ids);
+        Assert.True(File.Exists(Path.Combine(_layout.ModsDir, "sonicheroes.utils.fixededition", "ModConfig.json")));
+        Assert.Single(_mods.ForGame("tsonic_win.exe"));
+    }
+
+    [Fact]
+    public async Task ArchivesWithoutModConfigAreClassified()
+    {
+        // Act
+        using var dsound = await _mods.OpenArchiveAsync(Archive("dsound.7z", ("dsound.ini", "x"), ("dsound.dll", "x")));
+        using var wrapped = await _mods.OpenArchiveAsync(Archive("wrapped.zip", ("IndirectSound/dsound.dll", "x")));
+        using var addon = await _mods.OpenArchiveAsync(Archive("gui.zip",
+            ("00b_addon/Redirector/dvdroot/adv_save.one", "b"), ("00a_main/Redirector/dvdroot/adv_save.one", "a"), ("readme.txt", "hi")));
+        using var junk = await _mods.OpenArchiveAsync(Archive("junk.zip", ("readme.txt", "hi")));
+
+        // Assert
+        Assert.Equal(ArchiveKind.GameFiles, dsound.Kind);
+        Assert.Equal(["dsound.dll", "dsound.ini"], dsound.GameFiles);
+        Assert.Equal(ArchiveKind.GameFiles, wrapped.Kind);
+        Assert.Equal(["dsound.dll"], wrapped.GameFiles);
+        Assert.Equal(ArchiveKind.AddonFiles, addon.Kind);
+        Assert.Equal(["00a_main", "00b_addon"], addon.Parts.Select(p => p.Name));
+        Assert.Null(junk.Kind);
+    }
+
+    [Fact]
+    public async Task AddonPartsMergeIntoTheSuggestedModInOrder()
+    {
+        // Arrange: a mod with Redirector files, and a pack with two parts that both replace one file
+        await _mods.InstallFromArchiveAsync(Archive("wr.zip",
+            ("ModConfig.json", ModConfig("sonicheroes.guis.widescreenrevamp", "Widescreen Revamp", ["tsonic_win.exe"])),
+            ("Redirector/dvdroot/advertise/adv_save.one", "original"),
+            ("Redirector/dvdroot/advertise/adv_help.one", "original")));
+        await InstallStandardSet();
+        using var pack = await _mods.OpenArchiveAsync(Archive("gui4x.zip",
+            ("00a_main/Redirector/dvdroot/advertise/ADV_SAVE.ONE", "4x"),
+            ("00a_main/Redirector/dvdroot/advertise/adv_new.one", "new"),
+            ("00b_addon/Redirector/dvdroot/advertise/adv_save.one", "addon"),
+            ("00b_addon/_Use this if you want.txt", "readme"),
+            ("Redirector/dvdroot/advertise/adv_help.one", "bare")));
+        var mods = _mods.ForGame("tsonic_win.exe");
+
+        // Act
+        var target = _mods.SuggestAddonTarget(pack.Parts[0], mods);
+        var copied = _mods.InstallAddon(pack.Parts.Select(p => (p, target!)));
+
+        // Assert
+        Assert.Equal("sonicheroes.guis.widescreenrevamp", target);
+        Assert.Equal(4, copied); // the readme is skipped
+        var advertise = Path.Combine(_layout.ModsDir, "sonicheroes.guis.widescreenrevamp", "Redirector", "dvdroot", "advertise");
+        Assert.Equal("addon", File.ReadAllText(Path.Combine(advertise, "adv_save.one"))); // later part wins, existing spelling kept
+        Assert.False(File.Exists(Path.Combine(advertise, "ADV_SAVE.ONE")) && !OperatingSystem.IsMacOS());
+        Assert.Equal("new", File.ReadAllText(Path.Combine(advertise, "adv_new.one")));
+        Assert.Equal("bare", File.ReadAllText(Path.Combine(advertise, "adv_help.one"))); // a part named like the mod's own folder goes into it
+        Assert.False(File.Exists(Path.Combine(_layout.ModsDir, "sonicheroes.guis.widescreenrevamp", "_Use this if you want.txt")));
     }
 }

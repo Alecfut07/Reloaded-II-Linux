@@ -49,15 +49,22 @@ public static class ProxySelector
         return ordered;
     }
 
-    /// <summary>The <c>WINEDLLOVERRIDES</c> launch options that make Wine load our proxy instead of its builtin.</summary>
-    public static string LaunchOptions(string proxy, string? extra = null)
+    /// <summary>
+    /// The <c>WINEDLLOVERRIDES</c> launch options that make Wine load our proxy (and any other game-folder DLLs in
+    /// <paramref name="otherDlls"/>, e.g. a DirectSound wrapper) instead of its builtins.
+    /// </summary>
+    public static string LaunchOptions(string proxy, string? extra = null, IEnumerable<string>? otherDlls = null)
     {
-        var options = $"WINEDLLOVERRIDES=\"{StripDll(proxy).ToLowerInvariant()}=n,b\"";
+        var names = new List<string> { StripDll(proxy).ToLowerInvariant() };
+        foreach (var dll in otherDlls ?? [])
+            if (!names.Contains(StripDll(dll).ToLowerInvariant()))
+                names.Add(StripDll(dll).ToLowerInvariant());
+        var options = $"WINEDLLOVERRIDES=\"{string.Join(';', names.Select(n => n + "=n,b"))}\"";
         if (!string.IsNullOrWhiteSpace(extra))
             options += " " + extra.Trim();
         return options + " %command%";
     }
 
-    private static string StripDll(string name) =>
+    internal static string StripDll(string name) =>
         name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
 }

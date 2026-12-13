@@ -37,6 +37,9 @@ public sealed record GameProfile
     /// <summary>Folders that must exist next to the exe (confirms the install and the Start In folder).</summary>
     public List<string> RequiredRelativeDirs { get; init; } = [];
 
+    /// <summary>What mod authors ask of the load order, and which mods make others redundant.</summary>
+    public List<ModRule> ModRules { get; init; } = [];
+
     /// <summary>Extra launch options placed before <c>%command%</c>, e.g. <c>PROTON_USE_WINED3D=1</c>.</summary>
     public string? LaunchOptionsExtra { get; init; }
 
@@ -54,6 +57,25 @@ public sealed record GameProfile
 /// <param name="Name">Display name.</param>
 /// <param name="ModId">Reloaded mod id, used to resolve the package and its dependencies.</param>
 public sealed record FeaturedMod(string Name, string ModId);
+
+/// <summary>A mod author's instructions, applied by the mod list.</summary>
+public sealed record ModRule
+{
+    /// <summary>The mod the rule is about.</summary>
+    public required string ModId { get; init; }
+
+    /// <summary>Move it to the top of the load order when it's installed (e.g. SH:FE: "always first").</summary>
+    public bool LoadFirst { get; init; }
+
+    /// <summary>
+    /// Mods this one already includes, by <c>ModName</c> (case-insensitive; mod ids aren't published for all of
+    /// them). While this mod is on, those are flagged with <see cref="ObsoleteNote"/>.
+    /// </summary>
+    public List<string> Obsoletes { get; init; } = [];
+
+    /// <summary>Text shown on a redundant mod, e.g. "Included in SH:FE; switch it off."</summary>
+    public string? ObsoleteNote { get; init; }
+}
 
 /// <summary>A file in the game folder that conflicts with mod loading.</summary>
 /// <param name="Path">Path relative to the game folder.</param>

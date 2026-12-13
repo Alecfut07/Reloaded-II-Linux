@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             x:Class="Reloaded.Linux.Views.ModSettingsView"
+             x:DataType="vm:ModSettingsViewModel">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="0,0,0,16">
+      <Button Content="‹ Back" Command="{Binding BackCommand}" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" />
+    </Grid>
+
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="subtle" Text="{Binding FileText}" TextWrapping="Wrap" FontSize="14" />
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button Classes="accent" Content="Save" MinWidth="140" Command="{Binding SaveCommand}" />
+        <Button Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" />
+      </StackPanel>
+    </StackPanel>
+
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Items}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SettingItem">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding Header}" IsVisible="{Binding HasHeader}" FontSize="22" FontWeight="SemiBold" Margin="0,12,0,0" />
+              <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Label}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Description}" Classes="subtle" TextWrapping="Wrap" IsVisible="{Binding HasDescription}" />
+                  </StackPanel>
+
+                  <Panel Grid.Column="1" VerticalAlignment="Center" MinWidth="260">
+                    <ToggleSwitch IsVisible="{Binding IsToggle}" IsChecked="{Binding ToggleValue}" OnContent="On" OffContent="Off" HorizontalAlignment="Right" />
+
+                    <!-- ‹ value › instead of a drop-down: popups are awkward with a controller under gamescope. -->
+                    <Grid IsVisible="{Binding IsChoice}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                      <Button Content="‹" MinWidth="48" Padding="8" Command="{Binding PreviousChoiceCommand}" />
+                      <TextBlock Grid.Column="1" Text="{Binding ChoiceText}" VerticalAlignment="Center" TextAlignment="Center" MinWidth="150" />
+                      <Button Grid.Column="2" Content="›" MinWidth="48" Padding="8" Command="{Binding NextChoiceCommand}" />
+                    </Grid>
+
+                    <NumericUpDown IsVisible="{Binding IsNumber}" Value="{Binding NumberValue}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                                   Increment="{Binding Increment}" FormatString="{Binding NumberFormat}" Watermark="{Binding Placeholder}"
+                                   MinWidth="220" MinHeight="48" />
+
+                    <TextBox IsVisible="{Binding IsText}" Text="{Binding TextValue}" Watermark="{Binding Placeholder}" MinWidth="260" />
+                  </Panel>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

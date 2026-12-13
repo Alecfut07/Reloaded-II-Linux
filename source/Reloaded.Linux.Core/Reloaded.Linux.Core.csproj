@@ -12,6 +12,8 @@
   <ItemGroup>
     <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="System.IO.Hashing" Version="9.0.0" />
+    <!-- Reads mod DLLs as metadata (settings), without running them. -->
+    <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />
   </ItemGroup>
 
   <ItemGroup>

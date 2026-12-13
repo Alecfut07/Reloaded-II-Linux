@@ -114,6 +114,46 @@ public sealed class GameSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task GameFolderDllWithTheLoadersNameMovesTheLoaderAndIsUndoable()
+    {
+        // Arrange: a fully set-up Heroes (loader as dsound.dll), and IndirectSound (dsound.dll + dsound.ini).
+        var setup = NewSetup(out var registry);
+        var release = ZipFixture.SyntheticRelease();
+        var loader = new LoaderRelease("test", "https://x.invalid/Release.zip", ZipFixture.Sha256(release));
+        var http = new FakeHttp().Serve(loader.Url, release);
+        var plan = setup.Prepare(Heroes(), "Sonic Heroes");
+        var record = await setup.AddToSteamAsync(plan, plan.CompatToolChoices[0]);
+        MakePrefix(record.SteamAppId);
+        FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
+        record = await setup.InstallLoaderAsync(record, http.Client(), loader);
+        record = await setup.EnableAsync(record);
+        File.WriteAllText(Path.Combine(_gameDir, "dsound.ini"), "the user's own ini");
+        var zip = Path.Combine(_tmp, "dsound.7z");
+        File.WriteAllBytes(zip, ZipFixture.Make(("dsound.dll", "indirectsound"), ("dsound.ini", "hardwareBufferCount = 128")));
+        using var archive = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(zip);
+
+        // Act
+        record = await setup.InstallGameFilesAsync(record, archive, ["KERNEL32.dll", "d3d8.dll", "DSOUND.dll", "WINMM.dll"]);
+
+        // Assert: loader moved to winmm, wrapper in place, both overridden
+        Assert.Equal(Core.Mods.ArchiveKind.GameFiles, archive.Kind);
+        Assert.Equal("winmm", record.Proxy);
+        Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "winmm.dll")));
+        Assert.Equal("indirectsound", File.ReadAllText(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b;dsound=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.Equal(["dsound.dll", "dsound.ini"], registry.Find(record.SteamAppId)!.GameFiles);
+
+        // Act 2: remove them again
+        record = await setup.RemoveGameFilesAsync(record);
+
+        // Assert 2: wrapper gone, the user's ini back, loader stays on winmm
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("the user's own ini", File.ReadAllText(Path.Combine(_gameDir, "dsound.ini")));
+        Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "winmm.dll")));
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+    }
+
+    [Fact]
     public async Task AdoptsShPcInstallerShortcutAndKeepsItsIni()
     {
         // Arrange: sh-pc-installer added the shortcut and wrote its own ini.

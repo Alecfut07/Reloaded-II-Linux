@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Install;
 using Reloaded.Linux.Core.Mods;
@@ -248,5 +249,144 @@ public sealed class ScreenTests : IDisposable
         Assert.True(vm.ConfirmRemove);
         Assert.Equal("Press again to remove", vm.RemoveLabel);
         Assert.Contains("saves stay", vm.Status);
+    }
+
+    private string ModZip(string id, string name, string? modDll = null, string configFileName = "ModConfig.json")
+    {
+        var dll = modDll == null ? "" : $", \"ModDll\": {System.Text.Json.JsonSerializer.Serialize(modDll)}";
+        var zip = Path.Combine(_tmp, id + ".zip");
+        File.WriteAllBytes(zip, ZipFixture.Make((configFileName,
+            $$"""{ "ModId": "{{id}}", "ModName": "{{name}}", "ModAuthor": "Someone", "ModVersion": "2.0", "SupportedAppId": ["tsonic_win.exe"]{{dll}} }""")));
+        return zip;
+    }
+
+    [AvaloniaFact]
+    public async Task LoadOrderFollowsTheProfileAndArrowsKeepControllerFocus()
+    {
+        // Arrange: SH:FE (lowercase modconfig.json, "load first") installed after two other mods
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        await InstallMods();
+        var vm = new GamePageViewModel(_services, new Nav(), _heroes);
+        await vm.InstallArchiveAsync(ModZip("sonicheroes.utils.noexit", "No Exit Prompt"));
+        await vm.InstallArchiveAsync(ModZip("sonicheroes.utils.fixededition", "SH:FE", configFileName: "modconfig.json"));
+
+        // Act
+        vm.Mods.First(m => m.Name == "No Exit Prompt").Enabled = true;
+        vm.Mods.First(m => m.Name == "SH:FE").Enabled = true;
+        var window = Show(vm, "7-game-load-order");
+
+        // Assert: FE moved to the top on install; the mod it includes is flagged
+        Assert.Equal("SH:FE", vm.Mods[0].Name);
+        Assert.Equal(1, vm.Mods[0].Position);
+        Assert.Contains("Already included in SH Fixed Edition", vm.Mods.First(m => m.Name == "No Exit Prompt").Note);
+        Assert.Null(vm.Mods[0].Note);
+
+        // Act 2: with the controller, press ▼ on the first row
+        var fe = vm.Mods[0];
+        var down = window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "MoveDown" && b.DataContext == fe);
+        down.Focus(Avalonia.Input.NavigationMethod.Directional);
+        ((MainWindow)window).HandleGamepad(Reloaded.Linux.Input.GamepadAction.Activate);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        // Assert 2: it moved, the file agrees, and focus followed the row
+        Assert.Equal(2, fe.Position);
+        Assert.Equal("sonicheroes.utils.fixededition", AppConfigWriter.Read(_services.Layout, "tsonic_win.exe")!.SortedMods[1]);
+        var focused = window.FocusManager!.GetFocusedElement() as Button;
+        Assert.Equal(("MoveDown", (object)fe), (focused?.Name, focused?.DataContext));
+        Assert.Null(fe.Note); // only a switched-off mod is above it, so it still loads first
+
+        // Act 3: switch that mod on
+        vm.Mods[0].Enabled = true;
+
+        // Assert 3: now FE asks to go back up
+        Assert.Contains("top of the list", fe.Note);
+    }
+
+    [AvaloniaFact]
+    public async Task ModSettingsOpenEditAndSave()
+    {
+        // Arrange: a mod whose DLL declares settings (the fixture types in this test assembly)
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        await _services.Mods.InstallFromArchiveAsync(ModZip("test.settings", "Settings Mod", typeof(Mods.SettingsFixture.Config).Assembly.Location));
+        var nav = new Nav();
+        var page = new GamePageViewModel(_services, nav, _heroes);
+        var row = Assert.Single(page.Mods);
+        Assert.True(row.HasSettings);
+
+        // Act
+        row.SettingsCommand.Execute(null);
+        var vm = Assert.IsType<ModSettingsViewModel>(nav.Page);
+        Assert.False(vm.SaveCommand.CanExecute(null));
+        vm.Items.First(i => i.Setting.Key == "DemoMode").ToggleValue = false;
+        vm.Items.First(i => i.Setting.Key == "HUDStyle").NextChoiceCommand.Execute(null);
+        vm.Items.First(i => i.Setting.Key == "Width").NumberValue = 1280;
+        Show(vm, "8-mod-settings");
+        vm.SaveCommand.Execute(null);
+
+        // Assert
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(
+            Path.Combine(_services.Layout.ModUserConfigDir, "test.settings", "Config.json")))!;
+        Assert.False(saved["DemoMode"]!.GetValue<bool>());
+        Assert.Equal(1, saved["HUDStyle"]!.GetValue<int>());
+        Assert.Equal(1280, saved["Width"]!.GetValue<int>());
+        Assert.Null(saved["Volume"]); // never known, never written
+        Assert.Contains("Saved", vm.Status);
+        Assert.Equal("Volume", vm.Items.First(i => i.Setting.Key == "Volume").Label);
+        Assert.Equal(1.3333334m, vm.Items.First(i => i.Setting.Key == "AspectRatioLimit").NumberValue); // declared default shown
+    }
+
+    [AvaloniaFact]
+    public async Task GameFolderArchiveOpensItsOwnPage()
+    {
+        // Arrange
+        var nav = new Nav();
+        var vm = new GamePageViewModel(_services, nav, _heroes);
+        var zip = Path.Combine(_tmp, "dsound.7z");
+        File.WriteAllBytes(zip, ZipFixture.Make(("dsound.dll", "x"), ("dsound.ini", "y")));
+
+        // Act
+        await vm.InstallArchiveAsync(zip);
+
+        // Assert
+        var page = Assert.IsType<ArchiveInstallViewModel>(nav.Page);
+        Assert.True(page.IsGameFiles);
+        Assert.Contains("dsound.dll is also the name Reloaded's loader uses", page.GameFilesNote);
+        Show(page, "9-archive-game-files");
+        page.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task AddonArchiveSuggestsTheModItBelongsTo()
+    {
+        // Arrange: Widescreen Revamp installed, then a pack of folders for it
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        var wr = Path.Combine(_tmp, "wr.zip");
+        File.WriteAllBytes(wr, ZipFixture.Make(
+            ("ModConfig.json", """{ "ModId": "sonicheroes.guis.widescreenrevamp", "ModName": "SH Essentials: Widescreen Revamp", "SupportedAppId": ["tsonic_win.exe"] }"""),
+            ("Redirector/dvdroot/advertise/adv_save.one", "original")));
+        await _services.Mods.InstallFromArchiveAsync(wr);
+        await InstallMods();
+        var pack = Path.Combine(_tmp, "gui4x.zip");
+        File.WriteAllBytes(pack, ZipFixture.Make(
+            ("00a_widescreen_revamp_main/Redirector/dvdroot/advertise/adv_save.one", "4x"),
+            ("00b_widescreen_revamp_addon_sonic/Redirector/dvdroot/advertise/adv_save.one", "sonic"),
+            ("00b_widescreen_revamp_addon_sonic/_Use this mod if you want to undo addon_emblem.txt", "")));
+        var nav = new Nav();
+        var vm = new GamePageViewModel(_services, nav, _heroes);
+
+        // Act
+        await vm.InstallArchiveAsync(pack);
+        var page = Assert.IsType<ArchiveInstallViewModel>(nav.Page);
+        Show(page, "10-archive-addon");
+        await page.InstallCommand.ExecuteAsync(null);
+
+        // Assert: only the first (main) folder was on by default
+        Assert.Equal([true, false], page.Parts.Select(p => p.Include));
+        Assert.All(page.Parts, p => Assert.Equal("SH Essentials: Widescreen Revamp", p.TargetName));
+        Assert.Equal("Use this mod if you want to undo addon_emblem", page.Parts[1].Readme);
+        Assert.Equal("4x", File.ReadAllText(Path.Combine(_services.Layout.ModsDir, "sonicheroes.guis.widescreenrevamp",
+            "Redirector", "dvdroot", "advertise", "adv_save.one")));
+        var back = Assert.IsType<GamePageViewModel>(nav.Page);
+        Assert.Contains("Copied 1 file(s)", back.Status);
     }
 }

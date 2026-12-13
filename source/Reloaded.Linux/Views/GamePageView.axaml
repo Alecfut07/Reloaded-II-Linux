@@ -13,6 +13,13 @@
     <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding HasGameFiles}">
+        <TextBlock Classes="subtle" VerticalAlignment="Center" TextWrapping="Wrap">
+          <Run Text="In the game folder:" />
+          <Run Text="{Binding GameFilesText}" />
+        </TextBlock>
+        <Button Grid.Column="1" Content="Remove from game folder" Command="{Binding RemoveGameFilesCommand}" />
+      </Grid>
       <StackPanel Orientation="Horizontal" Spacing="12">
         <Button Content="Install mod from file…" Command="{Binding InstallFromFileCommand}" />
         <Button Content="Repair" Command="{Binding RepairCommand}" />
@@ -20,25 +27,35 @@
       </StackPanel>
     </StackPanel>
 
+    <TextBlock DockPanel.Dock="Top" Classes="subtle" Margin="0,0,0,8" IsVisible="{Binding HasMods}"
+               Text="Load order: the top mod loads first. Use ▲ ▼ to move a mod." />
+
     <Panel>
       <TextBlock IsVisible="{Binding !HasMods}" Classes="subtle" HorizontalAlignment="Center" VerticalAlignment="Center"
                  TextWrapping="Wrap" MaxWidth="640" TextAlignment="Center"
-                 Text="No mods for this game yet. Download one (a .zip or .7z with a ModConfig.json), then choose Install mod from file." />
+                 Text="No mods for this game yet. Download one (a .zip or .7z), then choose Install mod from file." />
       <ScrollViewer IsVisible="{Binding HasMods}">
-        <ItemsControl ItemsSource="{Binding Mods}">
+        <ItemsControl x:Name="ModList" ItemsSource="{Binding Mods}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ModItem">
-              <Border Background="#1F232B" CornerRadius="10" Padding="20,12">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                  <ToggleSwitch IsChecked="{Binding Enabled}" OnContent="" OffContent="" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" />
+              <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
+                  <TextBlock Text="{Binding Position}" Classes="subtle" FontSize="20" MinWidth="28" TextAlignment="Right" VerticalAlignment="Center" />
+                  <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled}" OnContent="" OffContent="" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Details}" Classes="subtle" />
+                    <TextBlock Text="{Binding Note}" Classes="warning" IsVisible="{Binding HasNote}" />
                   </StackPanel>
-                  <Button Grid.Column="2" Content="Uninstall" Command="{Binding UninstallCommand}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Name="MoveUp" Content="▲" MinWidth="52" Padding="8" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" ToolTip.Tip="Load earlier" />
+                    <Button Name="MoveDown" Content="▼" MinWidth="52" Padding="8" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" ToolTip.Tip="Load later" />
+                    <Button Content="Settings" Command="{Binding SettingsCommand}" IsVisible="{Binding HasSettings}" />
+                    <Button Content="Uninstall" Command="{Binding UninstallCommand}" />
+                  </StackPanel>
                 </Grid>
               </Border>
             </DataTemplate>

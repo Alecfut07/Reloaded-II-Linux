@@ -1,3 +1,4 @@
+using Reloaded.Linux.Core.Mods;
 using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Install;
 using Reloaded.Linux.Core.Profiles;
@@ -319,6 +320,7 @@ public sealed class GameSetup
         try
         {
             AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
+            RemoveGameFiles(record);
             if (record.Adopted)
             {
                 _steam.SetLaunchOptions(record.Account, record.SteamAppId, "");
@@ -338,10 +340,119 @@ public sealed class GameSetup
         }
     }
 
+    /// <summary>
+    /// Copies a <see cref="ArchiveKind.GameFiles"/> archive (e.g. IndirectSound's <c>dsound.dll</c> + <c>dsound.ini</c>)
+    /// next to the game's exe and makes Wine load its DLLs (<c>WINEDLLOVERRIDES</c>). A file it replaces is backed up
+    /// and restored by <see cref="RemoveGameFilesAsync"/>.
+    /// <para>
+    /// If one of the DLLs has our ASI loader's proxy name (Heroes uses <c>dsound</c>), the loader moves to the next
+    /// proxy the exe imports (e.g. <c>winmm</c>), since a folder can't hold two <c>dsound.dll</c>s.
+    /// </para>
+    /// Launch options are rewritten (Steam restarted) when mods are already enabled.
+    /// </summary>
+    /// <exception cref="SetupBlockedException">The DLL takes the loader's name and the exe imports no other usable one.</exception>
+    /// <param name="record">The game.</param>
+    /// <param name="archive">A <see cref="ArchiveKind.GameFiles"/> archive.</param>
+    /// <param name="imports">The exe's imported DLLs; read from the exe when null.</param>
+    /// <param name="token">Cancels the Steam restart wait.</param>
+    public async Task<GameRecord> InstallGameFilesAsync(GameRecord record, ModArchive archive, IReadOnlyList<string>? imports = null,
+        CancellationToken token = default)
+    {
+        if (archive.Kind != ArchiveKind.GameFiles)
+            throw new InvalidOperationException($"{archive.FileName} doesn't hold game-folder files.");
+
+        var gameDir = Path.GetDirectoryName(record.ExePath)!;
+        var dlls = archive.GameFiles
+            .Where(f => !f.Contains('/') && Path.GetExtension(f).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
+            .ToList();
+
+        var proxy = record.Proxy;
+        if (dlls.Contains(proxy, StringComparer.OrdinalIgnoreCase))
+        {
+            imports ??= PeInfo.Read(record.ExePath).Imports;
+            proxy = ProxySelector.Candidates(imports, record.Architecture, _profiles.Find(record.AppId)?.PreferredProxy)
+                .FirstOrDefault(c => !dlls.Contains(c, StringComparer.OrdinalIgnoreCase))
+                ?? throw new SetupBlockedException(
+                    $"{archive.FileName} replaces {record.Proxy}.dll, which Reloaded's loader uses for this game, and the game loads no other DLL the loader can use instead.");
+        }
+
+        // Our loader's DLL goes first, so the new files never meet it (and so it isn't "backed up" as a foreign file).
+        var loaderDeployed = record.Stage >= SetupStage.LoaderInstalled;
+        if (proxy != record.Proxy && loaderDeployed)
+            AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
+
+        var backupDir = GameFileBackupDir(record);
+        var installed = new List<string>(record.GameFiles);
+        foreach (var file in archive.GameFiles)
+        {
+            var target = FindCaseInsensitive(gameDir, file, directory: false) ?? Path.Combine(gameDir, file);
+            if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(gameDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new InvalidDataException($"\"{file}\" would be copied outside the game folder.");
+
+            var ours = installed.Contains(file, StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(target) && !ours)
+            {
+                var backup = Path.Combine(backupDir, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                File.Copy(target, backup, overwrite: false);
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(Path.Combine(archive.GameFilesRoot, file), target, overwrite: true);
+            if (!ours)
+                installed.Add(file);
+        }
+
+        var updated = record with
+        {
+            Proxy = proxy,
+            GameFiles = installed,
+            DllOverrides = record.DllOverrides.Union(dlls, StringComparer.OrdinalIgnoreCase).ToList(),
+        };
+        if (proxy != record.Proxy && loaderDeployed)
+            AsiDeployer.Deploy(updated.ExePath, updated.Architecture, updated.Proxy, _layout);
+        _registry.Upsert(updated);
+
+        return updated.Stage == SetupStage.Enabled ? await EnableAsync(updated, token) : updated;
+    }
+
+    /// <summary>
+    /// Deletes the files <see cref="InstallGameFilesAsync"/> copied, restores what they replaced, and drops their DLL
+    /// overrides (rewriting launch options when mods are enabled). The loader keeps its current proxy.
+    /// </summary>
+    public async Task<GameRecord> RemoveGameFilesAsync(GameRecord record, CancellationToken token = default)
+    {
+        RemoveGameFiles(record);
+        var updated = record with { GameFiles = [], DllOverrides = [] };
+        _registry.Upsert(updated);
+        return updated.Stage == SetupStage.Enabled ? await EnableAsync(updated, token) : updated;
+    }
+
+    private void RemoveGameFiles(GameRecord record)
+    {
+        var gameDir = Path.GetDirectoryName(record.ExePath)!;
+        var backupDir = GameFileBackupDir(record);
+        foreach (var file in record.GameFiles)
+        {
+            var target = FindCaseInsensitive(gameDir, file, directory: false);
+            // Never delete the loader's own DLL if it took this name since.
+            if (target != null && !Path.GetFileNameWithoutExtension(target).Equals(record.Proxy, StringComparison.OrdinalIgnoreCase))
+                File.Delete(target);
+            var backup = Path.Combine(backupDir, file);
+            if (File.Exists(backup))
+                File.Move(backup, target ?? Path.Combine(gameDir, file), overwrite: true);
+        }
+        if (Directory.Exists(backupDir))
+            Directory.Delete(backupDir, recursive: true);
+    }
+
+    private string GameFileBackupDir(GameRecord record) =>
+        Path.Combine(_layout.DataRoot, "Backup", "GameFiles", record.SteamAppId.ToString());
+
     /// <summary>The launch options for a set-up game.</summary>
     public static string LaunchOptionsFor(GameRecord record)
     {
-        var options = ProxySelector.LaunchOptions(record.Proxy, record.LaunchOptionsExtra);
+        var options = ProxySelector.LaunchOptions(record.Proxy, record.LaunchOptionsExtra, record.DllOverrides);
         return string.IsNullOrWhiteSpace(record.AppArguments) ? options : options + " " + record.AppArguments.Trim();
     }
 

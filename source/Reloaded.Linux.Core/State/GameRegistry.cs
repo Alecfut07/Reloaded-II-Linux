@@ -58,6 +58,15 @@ public sealed record GameRecord
 
     /// <summary>Progress.</summary>
     public required SetupStage Stage { get; init; }
+
+    /// <summary>
+    /// Files we copied into the game folder (e.g. a DirectSound wrapper), relative to the exe's folder. Removed (and
+    /// any file they replaced restored) by <c>GameSetup.RemoveGameFilesAsync</c>.
+    /// </summary>
+    public List<string> GameFiles { get; init; } = [];
+
+    /// <summary>DLLs among <see cref="GameFiles"/> that Wine must load from the game folder (<c>name=n,b</c>).</summary>
+    public List<string> DllOverrides { get; init; } = [];
 }
 
 /// <summary>The app's <c>state.json</c>: every game it manages. Written atomically after each setup stage.</summary>

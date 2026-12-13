@@ -11,6 +11,8 @@
     <DataTemplate DataType="vm:AddGameViewModel"><views:AddGameView /></DataTemplate>
     <DataTemplate DataType="vm:SetupViewModel"><views:SetupView /></DataTemplate>
     <DataTemplate DataType="vm:GamePageViewModel"><views:GamePageView /></DataTemplate>
+    <DataTemplate DataType="vm:ModSettingsViewModel"><views:ModSettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:ArchiveInstallViewModel"><views:ArchiveInstallView /></DataTemplate>
   </Application.DataTemplates>
 
   <Application.Styles>

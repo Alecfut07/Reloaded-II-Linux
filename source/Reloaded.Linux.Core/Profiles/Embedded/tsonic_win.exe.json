@@ -20,6 +20,25 @@
     }
   ],
 
+  // From the SH Fixed Edition GameBanana page: "Fixed Edition should always come first before any other mod",
+  // and its "Obsolete Mods" list (matched by mod name).
+  "modRules": [
+    {
+      "modId": "sonicheroes.utils.fixededition",
+      "loadFirst": true,
+      "obsoletes": [
+        "Transparency Blending Fixes",
+        "Console Restoration",
+        "Speed Character Damage Stun Fix",
+        "Cream and Cheese Default Model Fixes",
+        "Espio's Shuriken Effect Texture Restored",
+        "Smoother Rain Particle Effects",
+        "No Exit Prompt"
+      ],
+      "obsoleteNote": "Already included in SH Fixed Edition. Switch this one off."
+    }
+  ],
+
   // Saves (SONICHEROES_00, ...) and sonic_h.ini. Note the case: "Sega".
   "saveDirs": [ "Sega/SONICHEROES" ],
 

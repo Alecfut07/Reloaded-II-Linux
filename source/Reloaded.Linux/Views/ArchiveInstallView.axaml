@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Reloaded.Linux.ViewModels"
+             x:Class="Reloaded.Linux.Views.ArchiveInstallView"
+             x:DataType="vm:ArchiveInstallViewModel">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="0,0,0,16">
+      <Button Content="‹ Cancel" Command="{Binding BackCommand}" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1" Classes="title" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap" />
+    </Grid>
+
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
+      <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Button Classes="accent" Content="Install" MinWidth="160" Command="{Binding InstallCommand}" />
+    </StackPanel>
+
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+      <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" />
+      <StackPanel IsVisible="{Binding IsGameFiles}" Spacing="10">
+        <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
+          <TextBlock Text="{Binding GameFilesText}" FontFamily="monospace" />
+        </Border>
+        <TextBlock Classes="subtle" Text="{Binding GameFilesNote}" TextWrapping="Wrap" />
+      </StackPanel>
+    </StackPanel>
+
+    <ScrollViewer IsVisible="{Binding IsAddon}">
+      <ItemsControl ItemsSource="{Binding Parts}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AddonPartItem">
+            <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <ToggleSwitch IsChecked="{Binding Include}" OnContent="" OffContent="" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Details}" Classes="subtle" />
+                  <TextBlock Text="{Binding Readme}" Classes="warning" IsVisible="{Binding HasReadme}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="Copy into" Classes="subtle" FontSize="14" HorizontalAlignment="Center" />
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <Button Content="‹" MinWidth="48" Padding="8" Command="{Binding PreviousTargetCommand}" />
+                    <TextBlock Grid.Column="1" Text="{Binding TargetName}" VerticalAlignment="Center" TextAlignment="Center"
+                               Width="260" TextWrapping="Wrap" />
+                    <Button Grid.Column="2" Content="›" MinWidth="48" Padding="8" Command="{Binding NextTargetCommand}" />
+                  </Grid>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

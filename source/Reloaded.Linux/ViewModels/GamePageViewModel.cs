@@ -2,36 +2,58 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reloaded.Linux.Core.Mods;
+using Reloaded.Linux.Core.Profiles;
+using Reloaded.Linux.Core.Setup;
 using Reloaded.Linux.Core.State;
 using Reloaded.Linux.Input;
 using Reloaded.Linux.Services;
 
 namespace Reloaded.Linux.ViewModels;
 
-/// <summary>A mod row with an on/off switch.</summary>
+/// <summary>A mod row: on/off switch, place in the load order, settings.</summary>
 public sealed partial class ModItem : ObservableObject
 {
     private readonly GamePageViewModel _owner;
     private bool _loading = true;
 
-    public ModItem(GamePageViewModel owner, InstalledMod mod)
+    public ModItem(GamePageViewModel owner, InstalledMod mod, bool hasSettings)
     {
         _owner = owner;
+        Mod = mod;
         Id = mod.Config.ModId;
         Name = mod.Config.ModName;
         Details = $"{mod.Config.ModVersion} · {mod.Config.ModAuthor}";
         Description = mod.Config.ModDescription;
+        HasSettings = hasSettings;
         Enabled = mod.Enabled;
         _loading = false;
     }
 
+    public InstalledMod Mod { get; }
     public string Id { get; }
     public string Name { get; }
     public string Details { get; }
     public string Description { get; }
+    public bool HasSettings { get; }
 
     [ObservableProperty]
     private bool _enabled;
+
+    /// <summary>1-based place in the load order.</summary>
+    [ObservableProperty]
+    private int _position;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNote))]
+    private string? _note;
+
+    public bool HasNote => Note != null;
+
+    [ObservableProperty]
+    private bool _canMoveUp;
+
+    [ObservableProperty]
+    private bool _canMoveDown;
 
     partial void OnEnabledChanged(bool value)
     {
@@ -48,27 +70,46 @@ public sealed partial class ModItem : ObservableObject
     }
 
     [RelayCommand]
+    private void MoveUp() => _owner.Move(this, -1);
+
+    [RelayCommand]
+    private void MoveDown() => _owner.Move(this, +1);
+
+    [RelayCommand]
+    private void Settings() => _owner.OpenSettings(this);
+
+    [RelayCommand]
     private void Uninstall() => _owner.Uninstall(this);
 }
 
-/// <summary>One game: its mods, Play, Repair and removal.</summary>
+/// <summary>One game: its mods in load order, Play, Repair and removal.</summary>
 public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 {
     private readonly AppServices _services;
     private readonly INavigator _nav;
+    private readonly GameProfile? _profile;
     private GameRecord _record;
 
     public GamePageViewModel(AppServices services, INavigator nav, GameRecord record)
     {
         _services = services;
         _nav = nav;
-        _record = record;
+        _record = services.Registry.Find(record.SteamAppId) ?? record;
+        _profile = services.Profiles.Find(record.AppId);
         Reload();
     }
 
     public string Name => _record.Name;
+    public GameRecord Record => _record;
     public ObservableCollection<ModItem> Mods { get; } = [];
     public bool HasMods => Mods.Count > 0;
+
+    /// <summary>Files we put in the game folder (e.g. dsound.dll), for display.</summary>
+    public string GameFilesText => string.Join(", ", _record.GameFiles);
+    public bool HasGameFiles => _record.GameFiles.Count > 0;
+
+    /// <summary>Raised after a row moved, so the view can keep the controller's focus on the button that moved it.</summary>
+    public event Action<ModItem, int>? Moved;
 
     [ObservableProperty]
     private string? _status;
@@ -81,17 +122,49 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     private bool _confirmRemove;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(InstallFromFileCommand), nameof(RepairCommand), nameof(RemoveCommand), nameof(PlayCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallFromFileCommand), nameof(RepairCommand), nameof(RemoveCommand), nameof(PlayCommand), nameof(RemoveGameFilesCommand))]
     private bool _busy;
 
     public string RemoveLabel => ConfirmRemove ? "Press again to remove" : "Remove game";
 
-    private void Reload()
+    internal void Reload()
     {
         Mods.Clear();
         foreach (var mod in _services.Mods.ForGame(_record.AppId))
-            Mods.Add(new ModItem(this, mod));
+            Mods.Add(new ModItem(this, mod, ModSettings.Read(_services.Layout, mod.Folder, mod.Config) != null));
         OnPropertyChanged(nameof(HasMods));
+        OnPropertyChanged(nameof(GameFilesText));
+        OnPropertyChanged(nameof(HasGameFiles));
+        RefreshRows();
+    }
+
+    /// <summary>Positions, move buttons and notes (missing dependencies, mods made redundant by another).</summary>
+    private void RefreshRows()
+    {
+        var installed = _services.Mods.All().Select(m => m.Config.ModId).ToList();
+        var enabled = Mods.Where(m => m.Enabled).ToList();
+        for (var x = 0; x < Mods.Count; x++)
+        {
+            var item = Mods[x];
+            item.Position = x + 1;
+            item.CanMoveUp = x > 0;
+            item.CanMoveDown = x < Mods.Count - 1;
+
+            var notes = new List<string>();
+            var missing = _services.Mods.MissingDependencies(item.Mod.Config, installed);
+            if (missing.Count > 0)
+                notes.Add($"Needs mods that aren't installed: {string.Join(", ", missing)}");
+            foreach (var rule in _profile?.ModRules ?? [])
+            {
+                if (item.Enabled && rule.Obsoletes.Contains(item.Name, StringComparer.OrdinalIgnoreCase)
+                    && enabled.Any(m => m.Id.Equals(rule.ModId, StringComparison.OrdinalIgnoreCase)))
+                    notes.Add(rule.ObsoleteNote ?? "Not needed with another mod you have on.");
+                if (rule.LoadFirst && item.Enabled && item.Id.Equals(rule.ModId, StringComparison.OrdinalIgnoreCase)
+                    && enabled.FirstOrDefault() != item)
+                    notes.Add("This mod's author asks for it to be at the top of the list.");
+            }
+            item.Note = notes.Count > 0 ? string.Join("\n", notes) : null;
+        }
     }
 
     internal void Toggle(ModItem mod, bool enabled)
@@ -108,7 +181,7 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
             var result = _services.Mods.Enable(_record.AppId, mod.Id);
             Status = result.Enabled.Count > 1 ? $"{mod.Name} switched on, with {result.Enabled.Count - 1} mod(s) it needs." : $"{mod.Name} switched on.";
             if (result.MissingDependencies.Count > 0)
-                Error = $"{mod.Name} also needs: {string.Join(", ", result.MissingDependencies)}. Install them, or it may not load.";
+                Error = $"{mod.Name} also needs: {string.Join(", ", result.MissingDependencies)}. Install them, or it won't load.";
             // Update rows in place: rebuilding the list would destroy the focused switch under the controller.
             foreach (var item in Mods.Where(m => result.Enabled.Contains(m.Id, StringComparer.OrdinalIgnoreCase)))
                 item.ShowEnabled(true);
@@ -117,6 +190,50 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         {
             Error = e.Message;
         }
+        finally
+        {
+            RefreshRows();
+        }
+    }
+
+    /// <summary>Moves a mod one place up (-1) or down (+1). The top of the list loads first.</summary>
+    internal void Move(ModItem mod, int delta)
+    {
+        var from = Mods.IndexOf(mod);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= Mods.Count)
+            return;
+        Error = null;
+        try
+        {
+            _services.Mods.Move(_record.AppId, mod.Id, to);
+            Mods.Move(from, to);
+            RefreshRows();
+            Status = $"{mod.Name} now loads {Ordinal(to + 1)}.";
+            Moved?.Invoke(mod, delta);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException)
+        {
+            Error = e.Message;
+        }
+    }
+
+    private static string Ordinal(int n) => n switch
+    {
+        1 => "first",
+        _ when n % 100 is 11 or 12 or 13 => $"{n}th",
+        _ => (n % 10) switch { 1 => $"{n}st", 2 => $"{n}nd", 3 => $"{n}rd", _ => $"{n}th" },
+    };
+
+    internal void OpenSettings(ModItem mod)
+    {
+        var schema = ModSettings.Read(_services.Layout, mod.Mod.Folder, mod.Mod.Config);
+        if (schema == null)
+        {
+            Error = $"{mod.Name} has no settings this app can show.";
+            return;
+        }
+        _nav.Navigate(new ModSettingsViewModel(mod.Name, schema, () => _nav.Navigate(new GamePageViewModel(_services, _nav, _record))));
     }
 
     internal void Uninstall(ModItem mod)
@@ -132,6 +249,14 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         Reload();
     }
 
+    /// <summary>Applies the profile's "load first" rules to newly installed mods.</summary>
+    private void ApplyLoadRules(IEnumerable<string> installedIds)
+    {
+        foreach (var rule in _profile?.ModRules ?? [])
+            if (rule.LoadFirst && installedIds.Contains(rule.ModId, StringComparer.OrdinalIgnoreCase))
+                _services.Mods.Move(_record.AppId, rule.ModId, 0);
+    }
+
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private void Play() => _services.Play(_record);
 
@@ -141,15 +266,70 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         var path = await _services.FilePicker.PickAsync("Choose a mod archive", [("Mod archives", ["*.zip", "*.7z", "*.rar"])]);
         if (path == null)
             return;
+        await InstallArchiveAsync(path);
+    }
+
+    /// <summary>Opens an archive and installs it the way its contents need. Public for tests.</summary>
+    public async Task InstallArchiveAsync(string path)
+    {
+        Error = null;
+        Status = $"Opening {Path.GetFileName(path)}…";
+        Busy = true;
+        ModArchive? archive = null;
+        try
+        {
+            archive = await _services.Mods.OpenArchiveAsync(path);
+            switch (archive.Kind)
+            {
+                case ArchiveKind.Mods:
+                    var ids = await _services.Mods.InstallMods(archive);
+                    ApplyLoadRules(ids);
+                    Reload();
+                    var names = Mods.Where(m => ids.Contains(m.Id, StringComparer.OrdinalIgnoreCase)).Select(m => m.Name).ToList();
+                    Status = names.Count > 0
+                        ? $"Installed {string.Join(", ", names)}. Switch it on below."
+                        : $"Installed {string.Join(", ", ids)}, but it isn't made for this game, so it isn't listed here.";
+                    break;
+
+                case ArchiveKind.GameFiles or ArchiveKind.AddonFiles:
+                    Status = null;
+                    _nav.Navigate(new ArchiveInstallViewModel(_services, _nav, _record, archive));
+                    archive = null; // the next page owns it now
+                    break;
+
+                default:
+                    Status = null;
+                    Error = $"{archive.FileName} isn't a Reloaded mod (no ModConfig.json), and it doesn't look like files for the game folder or for another mod. Check the mod's page for how to install it.";
+                    break;
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or SharpCompress.Common.SharpCompressException or InvalidOperationException)
+        {
+            Status = null;
+            Error = e.Message;
+        }
+        finally
+        {
+            archive?.Dispose();
+            Busy = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private async Task RemoveGameFiles()
+    {
+        var setup = _services.Setup;
+        if (setup == null)
+            return;
         Error = null;
         Busy = true;
         try
         {
-            var ids = await _services.Mods.InstallFromArchiveAsync(path);
-            Status = $"Installed {string.Join(", ", ids)}. Switch it on below.";
+            _record = await setup.RemoveGameFilesAsync(_record);
+            Status = "Removed the files from the game folder.";
             Reload();
         }
-        catch (Exception e) when (e is InvalidDataException or IOException or SharpCompress.Common.ArchiveException)
+        catch (Exception e)
         {
             Error = e.Message;
         }
