@@ -40,6 +40,9 @@ public sealed record GameProfile
     /// <summary>What mod authors ask of the load order, and which mods make others redundant.</summary>
     public List<ModRule> ModRules { get; init; } = [];
 
+    /// <summary>Known add-on packs (folders copied into other mods), with their authors' install instructions as data.</summary>
+    public List<AddonPack> AddonPacks { get; init; } = [];
+
     /// <summary>Extra launch options placed before <c>%command%</c>, e.g. <c>PROTON_USE_WINED3D=1</c>.</summary>
     public string? LaunchOptionsExtra { get; init; }
 
@@ -75,6 +78,42 @@ public sealed record ModRule
 
     /// <summary>Text shown on a redundant mod, e.g. "Included in SH:FE; switch it off."</summary>
     public string? ObsoleteNote { get; init; }
+}
+
+/// <summary>
+/// An add-on pack: an archive of folders, each meant to be dropped over an installed mod's folder (e.g. 4x GUI over
+/// Widescreen Revamp and Definitive Character Visual Overhaul). Recognised when every folder in the archive is one
+/// of <see cref="Parts"/>.
+/// </summary>
+public sealed record AddonPack
+{
+    /// <summary>Display name, e.g. "Sonic Heroes 4x GUI".</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The folders, in the order to copy them.</summary>
+    public List<AddonPackPart> Parts { get; init; } = [];
+}
+
+/// <summary>One folder of an <see cref="AddonPack"/>.</summary>
+public sealed record AddonPackPart
+{
+    /// <summary>Folder name in the archive (case-insensitive).</summary>
+    public required string Folder { get; init; }
+
+    /// <summary>Mod whose folder it's copied into.</summary>
+    public required string TargetModId { get; init; }
+
+    /// <summary>That mod's name, for when it isn't installed.</summary>
+    public string? TargetName { get; init; }
+
+    /// <summary>What the folder is, e.g. "Sonic silhouette icons (optional)".</summary>
+    public string? Label { get; init; }
+
+    /// <summary>Selected by default (when its target is installed).</summary>
+    public bool Include { get; init; }
+
+    /// <summary>Folders sharing a group are alternatives: choosing one clears the others.</summary>
+    public string? Group { get; init; }
 }
 
 /// <summary>A file in the game folder that conflicts with mod loading.</summary>

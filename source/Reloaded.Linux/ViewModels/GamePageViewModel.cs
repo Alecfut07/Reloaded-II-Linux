@@ -104,6 +104,14 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     public ObservableCollection<ModItem> Mods { get; } = [];
     public bool HasMods => Mods.Count > 0;
 
+    /// <summary>Some mod needs one that isn't installed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDownloadMissing))]
+    private bool _hasMissing;
+
+    /// <summary>Show the "Download missing mods" button.</summary>
+    public bool CanDownloadMissing => HasMissing && _services.Dependencies != null;
+
     /// <summary>Files we put in the game folder (e.g. dsound.dll), for display.</summary>
     public string GameFilesText => string.Join(", ", _record.GameFiles);
     public bool HasGameFiles => _record.GameFiles.Count > 0;
@@ -122,7 +130,8 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     private bool _confirmRemove;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(InstallFromFileCommand), nameof(RepairCommand), nameof(RemoveCommand), nameof(PlayCommand), nameof(RemoveGameFilesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallFromFileCommand), nameof(RepairCommand), nameof(RemoveCommand), nameof(PlayCommand),
+        nameof(RemoveGameFilesCommand), nameof(DownloadMissingCommand))]
     private bool _busy;
 
     public string RemoveLabel => ConfirmRemove ? "Press again to remove" : "Remove game";
@@ -143,6 +152,7 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     {
         var installed = _services.Mods.All().Select(m => m.Config.ModId).ToList();
         var enabled = Mods.Where(m => m.Enabled).ToList();
+        var anyMissing = false;
         for (var x = 0; x < Mods.Count; x++)
         {
             var item = Mods[x];
@@ -153,7 +163,10 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
             var notes = new List<string>();
             var missing = _services.Mods.MissingDependencies(item.Mod.Config, installed);
             if (missing.Count > 0)
+            {
+                anyMissing = true;
                 notes.Add($"Needs mods that aren't installed: {string.Join(", ", missing)}");
+            }
             foreach (var rule in _profile?.ModRules ?? [])
             {
                 if (item.Enabled && rule.Obsoletes.Contains(item.Name, StringComparer.OrdinalIgnoreCase)
@@ -165,6 +178,7 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
             }
             item.Note = notes.Count > 0 ? string.Join("\n", notes) : null;
         }
+        HasMissing = anyMissing;
     }
 
     internal void Toggle(ModItem mod, bool enabled)
@@ -286,9 +300,11 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
                     ApplyLoadRules(ids);
                     Reload();
                     var names = Mods.Where(m => ids.Contains(m.Id, StringComparer.OrdinalIgnoreCase)).Select(m => m.Name).ToList();
-                    Status = names.Count > 0
-                        ? $"Installed {string.Join(", ", names)}. Switch it on below."
+                    var installedText = names.Count > 0
+                        ? $"Installed {string.Join(", ", names)}."
                         : $"Installed {string.Join(", ", ids)}, but it isn't made for this game, so it isn't listed here.";
+                    var dependencies = await DownloadDependenciesAsync(ids);
+                    Status = $"{installedText}{dependencies} Switch it on below.";
                     break;
 
                 case ArchiveKind.GameFiles or ArchiveKind.AddonFiles:
@@ -311,6 +327,63 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         finally
         {
             archive?.Dispose();
+            Busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Downloads what <paramref name="forMods"/> (all of this game's mods when null) need, like the Windows launcher
+    /// does. Returns a sentence for the status line (empty when nothing was missing); failures go to <see cref="Error"/>.
+    /// </summary>
+    private async Task<string> DownloadDependenciesAsync(IEnumerable<string>? forMods)
+    {
+        var downloader = _services.Dependencies;
+        if (downloader == null)
+            return "";
+        var roots = (forMods ?? Mods.Select(m => m.Id)).ToList();
+        if (downloader.FindMissing(roots).Count == 0)
+            return "";
+
+        // Progress<T> posts to the UI thread, so reports can arrive after the download ends: ignore those, or they'd
+        // overwrite the final status.
+        var active = true;
+        var progress = new Progress<(string Item, double Progress)>(p =>
+        {
+            if (active)
+                Status = p.Item.StartsWith("Looking for", StringComparison.Ordinal) ? $"{p.Item}…" : $"Downloading {p.Item} ({p.Progress:P0})…";
+        });
+        DependencyDownloadResult result;
+        try
+        {
+            result = await downloader.DownloadMissingAsync(roots, progress);
+        }
+        finally
+        {
+            active = false;
+        }
+        Reload();
+
+        if (result.NotFound.Count > 0 || result.Errors.Count > 0)
+        {
+            var lines = result.NotFound.Select(p => $"{p.Key} (needed by {string.Join(", ", p.Value)}) wasn't found online.")
+                .Concat(result.Errors.Take(3));
+            Error = string.Join("\n", lines) + (result.Errors.Count > 0 ? "\nCheck the internet connection, then choose Download missing mods." : "");
+        }
+        return result.Installed.Count > 0 ? $" Also downloaded {result.Installed.Count} mod(s) it needs." : "";
+    }
+
+    [RelayCommand(CanExecute = nameof(NotBusy))]
+    private async Task DownloadMissing()
+    {
+        Error = null;
+        Busy = true;
+        try
+        {
+            var text = await DownloadDependenciesAsync(null);
+            Status = text.Length > 0 ? text.Trim() : Error == null ? "Nothing was missing." : null;
+        }
+        finally
+        {
             Busy = false;
         }
     }

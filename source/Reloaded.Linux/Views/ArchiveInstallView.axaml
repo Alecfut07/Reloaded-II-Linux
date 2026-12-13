@@ -33,11 +33,11 @@
           <DataTemplate x:DataType="vm:AddonPartItem">
             <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                <ToggleSwitch IsChecked="{Binding Include}" OnContent="" OffContent="" VerticalAlignment="Center" />
+                <ToggleSwitch IsChecked="{Binding Include}" IsEnabled="{Binding IsAvailable}" OnContent="" OffContent="" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Name}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding Details}" Classes="subtle" />
-                  <TextBlock Text="{Binding Readme}" Classes="warning" IsVisible="{Binding HasReadme}" />
+                  <TextBlock Text="{Binding Hint}" Classes="warning" IsVisible="{Binding HasReadme}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                   <TextBlock Text="Copy into" Classes="subtle" FontSize="14" HorizontalAlignment="Center" />

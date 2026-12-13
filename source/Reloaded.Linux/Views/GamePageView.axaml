@@ -22,6 +22,7 @@
       </Grid>
       <StackPanel Orientation="Horizontal" Spacing="12">
         <Button Content="Install mod from file…" Command="{Binding InstallFromFileCommand}" />
+        <Button Classes="accent" Content="Download missing mods" Command="{Binding DownloadMissingCommand}" IsVisible="{Binding CanDownloadMissing}" />
         <Button Content="Repair" Command="{Binding RepairCommand}" />
         <Button Content="{Binding RemoveLabel}" Command="{Binding RemoveCommand}" />
       </StackPanel>

@@ -356,6 +356,82 @@ public sealed class ScreenTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task FourXGuiFollowsItsAuthorsInstructions()
+    {
+        // Arrange: Widescreen Revamp installed (Character Overhaul isn't), then the 4x GUI zip
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        var wr = Path.Combine(_tmp, "wr.zip");
+        File.WriteAllBytes(wr, ZipFixture.Make(
+            ("ModConfig.json", """{ "ModId": "sonicheroes.guis.widescreenrevamp", "ModName": "SH Essentials: Widescreen Revamp", "SupportedAppId": ["tsonic_win.exe"] }"""),
+            ("Redirector/dvdroot/advertise/adv_save.one", "original")));
+        await _services.Mods.InstallFromArchiveAsync(wr);
+        var pack = Path.Combine(_tmp, "sonicheroesgui4xgui-2-01.zip");
+        File.WriteAllBytes(pack, ZipFixture.Make(
+            ("00a_widescreen_revamp_main/Redirector/dvdroot/advertise/adv_save.one", "4x"),
+            ("00b_widescreen_revamp_addon_sonic/Redirector/dvdroot/advertise/adv_save.one", "sonic"),
+            ("00b_widescreen_revamp_addon_sonic/_Use this mod if you want to undo addon_emblem.txt", ""),
+            ("00c_widescreen_revamp_addon_emblem/Redirector/dvdroot/advertise/adv_save.one", "emblem"),
+            ("01_definitive_character_visual_overhaul_support/Redirector/dvdroot/playmodel/so.txd", "dcvo")));
+        var nav = new Nav();
+        var vm = new GamePageViewModel(_services, nav, _heroes);
+
+        // Act
+        await vm.InstallArchiveAsync(pack);
+        var page = Assert.IsType<ArchiveInstallViewModel>(nav.Page);
+
+        // Assert: recognised; main on, add-ons off, DCVO part unavailable
+        Assert.Equal("Sonic Heroes 4x GUI", page.Title);
+        Assert.Equal([true, false, false, false], page.Parts.Select(p => p.Include));
+        Assert.Equal([true, true, true, false], page.Parts.Select(p => p.IsAvailable));
+        Assert.Equal("Install Definitive Character Visual Overhaul first to use this.", page.Parts[3].Hint);
+        Assert.Equal("Definitive Character Visual Overhaul", page.Parts[3].TargetName);
+
+        // Act 2: choose the emblem, then the Sonic icons instead (alternatives)
+        page.Parts[2].Include = true;
+        page.Parts[1].Include = true;
+        Show(page, "10-archive-addon");
+
+        // Assert 2
+        Assert.Equal([true, true, false, false], page.Parts.Select(p => p.Include));
+
+        // Act 3
+        await page.InstallCommand.ExecuteAsync(null);
+
+        // Assert 3: main then the Sonic add-on, into Widescreen Revamp's folder
+        Assert.Equal("sonic", File.ReadAllText(Path.Combine(_services.Layout.ModsDir, "sonicheroes.guis.widescreenrevamp",
+            "Redirector", "dvdroot", "advertise", "adv_save.one")));
+        var back = Assert.IsType<GamePageViewModel>(nav.Page);
+        Assert.Contains("Copied 2 file(s)", back.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task InstallingAModDownloadsWhatItNeeds()
+    {
+        // Arrange
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        var resolver = new Mods.FakeResolver(new() { ["reloaded.sharedlib.hooks"] = new("reloaded.sharedlib.hooks") });
+        var services = new AppServices
+        {
+            Layout = _services.Layout, Steam = _services.Steam, SteamControl = _services.SteamControl, Profiles = _services.Profiles,
+            Registry = _services.Registry, Mods = _services.Mods, Http = _services.Http, FilePicker = _services.FilePicker,
+            Dependencies = new DependencyDownloader(_services.Mods, _services.Layout.ModsDir, resolver, fallback: null),
+        };
+        var zip = Path.Combine(_tmp, "ge.zip");
+        File.WriteAllBytes(zip, ZipFixture.Make(("ModConfig.json",
+            """{ "ModId": "sonicheroes.essentials.graphics", "ModName": "SH Essentials: Graphics", "SupportedAppId": ["tsonic_win.exe"], "ModDependencies": ["reloaded.sharedlib.hooks", "not.anywhere"] }""")));
+        var vm = new GamePageViewModel(services, new Nav(), _heroes);
+
+        // Act
+        await vm.InstallArchiveAsync(zip);
+
+        // Assert
+        Assert.Contains("Also downloaded 1 mod(s) it needs", vm.Status);
+        Assert.Contains("not.anywhere (needed by SH Essentials: Graphics) wasn't found online", vm.Error);
+        Assert.Equal("Needs mods that aren't installed: not.anywhere", vm.Mods.Single(m => m.Id == "sonicheroes.essentials.graphics").Note);
+        Assert.True(vm.CanDownloadMissing);
+    }
+
+    [AvaloniaFact]
     public async Task AddonArchiveSuggestsTheModItBelongsTo()
     {
         // Arrange: Widescreen Revamp installed, then a pack of folders for it

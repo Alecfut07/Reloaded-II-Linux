@@ -23,6 +23,9 @@ public sealed class AppServices
     public required ModManager Mods { get; init; }
     public required HttpClient Http { get; init; }
     public required IFilePicker FilePicker { get; init; }
+
+    /// <summary>Downloads mods' missing dependencies. Null (tests, offline builds): the app only lists them.</summary>
+    public DependencyDownloader? Dependencies { get; init; }
     public LoaderRelease LoaderRelease { get; init; } = LoaderRelease.Default;
 
     /// <summary>Fetches the community index for identifying games. Null when offline: games still work, unverified.</summary>
@@ -42,6 +45,7 @@ public sealed class AppServices
     {
         var layout = HostLayout.Default();
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        var mods = new ModManager(layout);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Reloaded-II-Linux");
         return new AppServices
         {
@@ -50,7 +54,8 @@ public sealed class AppServices
             SteamControl = new SteamControl(),
             Profiles = new ProfileStore(layout.ProfilesDir),
             Registry = GameRegistry.Load(layout.DataRoot),
-            Mods = new ModManager(layout),
+            Mods = mods,
+            Dependencies = new DependencyDownloader(mods, layout.ModsDir),
             Http = http,
             FilePicker = picker,
             IndexLoader = async () =>

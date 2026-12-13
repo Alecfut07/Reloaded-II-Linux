@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reloaded.Linux.Core.Mods;
+using Reloaded.Linux.Core.Profiles;
 using Reloaded.Linux.Core.State;
 using Reloaded.Linux.Input;
 using Reloaded.Linux.Services;
@@ -12,47 +13,75 @@ namespace Reloaded.Linux.ViewModels;
 public sealed partial class AddonPartItem : ObservableObject
 {
     private readonly IReadOnlyList<ModItemChoice> _targets;
+    private readonly Action<AddonPartItem>? _included;
 
-    public AddonPartItem(AddonPart part, IReadOnlyList<ModItemChoice> targets, string? suggested, bool include)
+    /// <param name="part">The folder.</param>
+    /// <param name="targets">Installed mods it can go into.</param>
+    /// <param name="suggested">Mod id to preselect.</param>
+    /// <param name="include">Selected at first.</param>
+    /// <param name="recipe">The profile's instructions for this folder, if the pack is known.</param>
+    /// <param name="included">Called when the user turns it on (clears alternatives).</param>
+    public AddonPartItem(AddonPart part, IReadOnlyList<ModItemChoice> targets, string? suggested, bool include,
+        AddonPackPart? recipe = null, Action<AddonPartItem>? included = null)
     {
         Part = part;
+        Recipe = recipe;
         _targets = targets;
-        Include = include;
-        TargetIndex = Math.Max(0, targets.ToList().FindIndex(t => t.Id.Equals(suggested, StringComparison.OrdinalIgnoreCase)));
+        _included = included;
+        var index = targets.ToList().FindIndex(t => t.Id.Equals(suggested, StringComparison.OrdinalIgnoreCase));
+        // A known pack's folder whose mod isn't installed can't be copied anywhere sensible.
+        IsAvailable = targets.Count > 0 && (recipe == null || index >= 0);
+        TargetIndex = Math.Max(0, index);
+        Include = include && IsAvailable;
         Readme = part.Files.FirstOrDefault(f => !f.Contains('/') && f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) is { } txt
             ? Path.GetFileNameWithoutExtension(txt).Trim('_', ' ')
             : null;
     }
 
     public AddonPart Part { get; }
-    public string Name => Part.Name;
-    public string Details => $"{Part.Files.Count} file(s)";
+    public AddonPackPart? Recipe { get; }
+    public string Name => Recipe?.Label ?? Part.Name;
+    public string Details => Recipe?.Label != null ? $"{Part.Name} · {Part.Files.Count} file(s)" : $"{Part.Files.Count} file(s)";
+
+    /// <summary>False when the mod it belongs to isn't installed.</summary>
+    public bool IsAvailable { get; }
 
     /// <summary>A readme's file name, which some packs use as the instruction ("Use this mod if you want to undo …").</summary>
     public string? Readme { get; }
-    public bool HasReadme => Readme != null;
+    public bool HasReadme => Readme != null || !IsAvailable;
+    public string? Hint => !IsAvailable && Recipe != null
+        ? $"Install {Recipe.TargetName ?? Recipe.TargetModId} first to use this."
+        : Readme;
 
     [ObservableProperty]
     private bool _include;
+
+    partial void OnIncludeChanged(bool value)
+    {
+        if (value)
+            _included?.Invoke(this);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TargetName))]
     private int _targetIndex;
 
-    public string TargetName => _targets.Count == 0 ? "No mod installed" : _targets[TargetIndex].Name;
-    public string? TargetId => _targets.Count == 0 ? null : _targets[TargetIndex].Id;
+    public string TargetName => !IsAvailable
+        ? Recipe?.TargetName ?? "No mod installed"
+        : _targets[TargetIndex].Name;
+    public string? TargetId => IsAvailable ? _targets[TargetIndex].Id : null;
 
     [RelayCommand]
     private void PreviousTarget()
     {
-        if (_targets.Count > 0)
+        if (IsAvailable)
             TargetIndex = TargetIndex == 0 ? _targets.Count - 1 : TargetIndex - 1;
     }
 
     [RelayCommand]
     private void NextTarget()
     {
-        if (_targets.Count > 0)
+        if (IsAvailable)
             TargetIndex = (TargetIndex + 1) % _targets.Count;
     }
 }
@@ -82,25 +111,48 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
         {
             var mods = services.Mods.ForGame(record.AppId);
             var targets = mods.Select(m => new ModItemChoice(m.Config.ModId, m.Config.ModName)).ToList();
-            for (var x = 0; x < archive.Parts.Count; x++)
+            Pack = FindPack(services.Profiles.Find(record.AppId), archive);
+            foreach (var part in archive.Parts)
             {
-                var part = archive.Parts[x];
-                // The first folder is usually the main pack; the rest are optional add-ons.
-                Parts.Add(new AddonPartItem(part, targets, services.Mods.SuggestAddonTarget(part, mods), include: x == 0));
+                var recipe = Pack?.Parts.First(p => p.Folder.Equals(part.Name, StringComparison.OrdinalIgnoreCase));
+                Parts.Add(recipe != null
+                    ? new AddonPartItem(part, targets, recipe.TargetModId, recipe.Include, recipe, OnPartIncluded)
+                    // Unknown pack: the first folder is usually the main one; the rest optional add-ons.
+                    : new AddonPartItem(part, targets, services.Mods.SuggestAddonTarget(part, mods), include: Parts.Count == 0));
             }
             if (targets.Count == 0)
                 Error = "No mods are installed for this game yet. Install the mod these files belong to first.";
         }
     }
 
-    public string Title => _archive.FileName;
+    /// <summary>The profile's recipe for this archive, when it's a known pack.</summary>
+    public AddonPack? Pack { get; }
+
+    public string Title => Pack?.Name ?? _archive.FileName;
+
+    /// <summary>A known pack: every folder in the archive is one of its parts.</summary>
+    private static AddonPack? FindPack(Core.Profiles.GameProfile? profile, ModArchive archive) =>
+        profile?.AddonPacks.FirstOrDefault(pack => archive.Parts.Count > 0 && archive.Parts.All(part =>
+            pack.Parts.Any(p => p.Folder.Equals(part.Name, StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>Alternatives (same group) exclude each other.</summary>
+    private void OnPartIncluded(AddonPartItem item)
+    {
+        if (item.Recipe?.Group is not { } group)
+            return;
+        foreach (var other in Parts.Where(p => p != item && p.Recipe?.Group == group))
+            other.Include = false;
+    }
     public bool IsGameFiles => _archive.Kind == ArchiveKind.GameFiles;
     public bool IsAddon => _archive.Kind == ArchiveKind.AddonFiles;
 
     public string Explanation => IsGameFiles
         ? $"This isn't a Reloaded mod. It holds files that go next to {Path.GetFileName(_record.ExePath)} in the game folder:"
-        : "This isn't a Reloaded mod. It holds folders of files to copy into a mod you have installed (later folders replace " +
-          "earlier ones' files). Pick the folders and the mod each goes into. Reinstall that mod to undo.";
+        : Pack != null
+            ? $"{_archive.FileName} is an add-on for mods you install separately: its folders are copied over those mods' files, " +
+              "as its author describes. Choose the parts you want. Reinstall a mod to undo."
+            : "This isn't a Reloaded mod. It holds folders of files to copy into a mod you have installed (later folders replace " +
+              "earlier ones' files). Pick the folders and the mod each goes into. Reinstall that mod to undo.";
 
     public string GameFilesText => string.Join("\n", _archive.GameFiles);
 
