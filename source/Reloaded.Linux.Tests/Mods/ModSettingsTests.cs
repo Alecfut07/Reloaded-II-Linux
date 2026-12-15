@@ -45,9 +45,13 @@ namespace Reloaded.Linux.Tests.Mods.SettingsFixture
         public bool Fullscreen { get; set; }
     }
 
+    // Like Graphics Essentials: not the template's "Config.json".
     public class Configurator
     {
-        public void SetConfigDirectory(string configDirectory) { }
+        private const string ConfigFileName = "Graphics.json";
+        public string ConfigFolder { get; private set; } = "";
+        public string ConfigPath => System.IO.Path.Combine(ConfigFolder, ConfigFileName);
+        public void SetConfigDirectory(string configDirectory) => ConfigFolder = configDirectory;
     }
 }
 
@@ -79,7 +83,8 @@ namespace Reloaded.Linux.Tests.Mods
 
             // Assert
             Assert.NotNull(schema);
-            Assert.Equal(Path.Combine(_layout.ModUserConfigDir, "test.mod", "Config.json"), schema.ConfigPath); // V2 configurator
+            // V2 configurator: user folder; the file name is the one in the configurator's code.
+            Assert.Equal(Path.Combine(_layout.ModUserConfigDir, "test.mod", "Graphics.json"), schema.ConfigPath);
             Assert.Equal(["Width", "DemoMode", "AspectRatioLimit", "HUDStyle", "Volume", "DefaultSettings.Fullscreen"], schema.Settings.Select(s => s.Key));
             var width = schema.Settings[0];
             Assert.Equal((SettingKind.Integer, "Width of the game window, in pixels", 1280L), (width.Kind, width.Description, width.Default!.GetValue<long>()));
@@ -124,6 +129,41 @@ namespace Reloaded.Linux.Tests.Mods
             // Act & Assert: without them no mod shows settings (e.g. after a single-file publish)
             Assert.NotNull(ModSettings.RuntimeDirectory);
             Assert.True(File.Exists(Path.Combine(ModSettings.RuntimeDirectory, "System.Runtime.dll")));
+        }
+
+        [Fact]
+        public void ValuesSavedUnderTheWrongNameMoveToTheModsFile()
+        {
+            // Arrange: an older app version saved to Config.json; the mod wrote its defaults to Graphics.json
+            var schema = ModSettings.Read(_layout, _modFolder, _config)!;
+            var dir = Path.GetDirectoryName(schema.ConfigPath)!;
+            File.WriteAllText(Path.Combine(dir, "Config.json").CreateParent(), """{ "Width": 1280, "DefaultSettings": { "Fullscreen": true } }""");
+            File.WriteAllText(schema.ConfigPath, """{ "Width": 1920, "DemoMode": true, "ModOnly": 7, "DefaultSettings": { "Fullscreen": false, "Language": 1 } }""");
+
+            // Act
+            var moved = ModSettings.MoveMisplacedValues(schema);
+
+            // Assert
+            Assert.True(moved);
+            Assert.False(File.Exists(Path.Combine(dir, "Config.json")));
+            var saved = JsonNode.Parse(File.ReadAllText(schema.ConfigPath))!;
+            Assert.Equal(1280, saved["Width"]!.GetValue<int>());
+            Assert.True(saved["DefaultSettings"]!["Fullscreen"]!.GetValue<bool>());
+            Assert.Equal(7, saved["ModOnly"]!.GetValue<int>()); // the mod's own properties kept
+            Assert.False(ModSettings.MoveMisplacedValues(schema)); // once
+        }
+
+        [Fact]
+        public void AFileWithForeignPropertiesIsLeftAlone()
+        {
+            // Arrange: a Config.json that isn't ours (has a property the schema doesn't know)
+            var schema = ModSettings.Read(_layout, _modFolder, _config)!;
+            var stray = Path.Combine(Path.GetDirectoryName(schema.ConfigPath)!, "Config.json");
+            File.WriteAllText(stray.CreateParent(), """{ "Width": 1, "SomethingElse": true }""");
+
+            // Act & Assert
+            Assert.False(ModSettings.MoveMisplacedValues(schema));
+            Assert.True(File.Exists(stray));
         }
 
         [Fact]

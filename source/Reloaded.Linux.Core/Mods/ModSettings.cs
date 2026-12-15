@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -86,7 +89,7 @@ public sealed record ModSettingsSchema(string ConfigPath, IReadOnlyList<ModSetti
 /// </summary>
 public static class ModSettings
 {
-    /// <summary>The template's config file name.</summary>
+    /// <summary>The template's config file name, used when a mod's own can't be found in its code.</summary>
     public const string ConfigFileName = "Config.json";
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -142,8 +145,10 @@ public static class ModSettings
             if (settings.Count == 0)
                 return null;
 
-            var usesUserFolder = types.Any(t => !t.IsInterface && DeclaresSetConfigDirectory(t));
-            return new ModSettingsSchema(ConfigPath(layout, modFolder, config.ModId, usesUserFolder), settings);
+            var configurators = types.Where(t => !t.IsInterface && DeclaresSetConfigDirectory(t)).ToList();
+            var usesUserFolder = configurators.Count > 0;
+            var fileName = ConfigFileNameIn(dll, configurators.Select(t => t.FullName!).Append(configType.FullName!)) ?? ConfigFileName;
+            return new ModSettingsSchema(ConfigPath(layout, modFolder, config.ModId, usesUserFolder, fileName), settings);
         }
         catch (Exception e) when (e is BadImageFormatException or FileNotFoundException or FileLoadException or TypeLoadException)
         {
@@ -152,10 +157,10 @@ public static class ModSettings
     }
 
     /// <summary>Where a mod keeps <c>Config.json</c> (an existing file wins).</summary>
-    public static string ConfigPath(HostLayout layout, string modFolder, string modId, bool usesUserFolder)
+    public static string ConfigPath(HostLayout layout, string modFolder, string modId, bool usesUserFolder, string fileName = ConfigFileName)
     {
-        var user = Path.Combine(layout.ModUserConfigDir, Reloaded.Mod.Loader.IO.Utility.IOEx.ForceValidFilePath(modId), ConfigFileName);
-        var local = Path.Combine(modFolder, ConfigFileName);
+        var user = Path.Combine(layout.ModUserConfigDir, Reloaded.Mod.Loader.IO.Utility.IOEx.ForceValidFilePath(modId), fileName);
+        var local = Path.Combine(modFolder, fileName);
         if (File.Exists(user))
             return user;
         if (File.Exists(local))
@@ -211,6 +216,38 @@ public static class ModSettings
         File.Move(temp, schema.ConfigPath, overwrite: true);
     }
 
+    /// <summary>
+    /// Fixes settings that an earlier version of this app saved under the template's name (<c>Config.json</c>) when
+    /// the mod uses another (<c>Graphics.json</c>), or another case (<c>config.json</c>; Wine ignores case, so two
+    /// such files make the mod's choice unpredictable). A stray file whose properties are all this mod's settings
+    /// was ours: its values move into the real file, and it's deleted. Returns whether anything moved.
+    /// </summary>
+    public static bool MoveMisplacedValues(ModSettingsSchema schema)
+    {
+        var dir = Path.GetDirectoryName(schema.ConfigPath)!;
+        if (!Directory.Exists(dir))
+            return false;
+        var target = Path.GetFileName(schema.ConfigPath);
+        var stray = Directory.EnumerateFiles(dir)
+            .FirstOrDefault(f => Path.GetFileName(f) is var name && name != target
+                                 && (name.Equals(ConfigFileName, StringComparison.OrdinalIgnoreCase) || name.Equals(target, StringComparison.OrdinalIgnoreCase)));
+        if (stray == null || ReadFile(stray) is not { } strayValues)
+            return false;
+
+        var known = new HashSet<string>(schema.Settings.Select(x => x.Path[0]), StringComparer.OrdinalIgnoreCase);
+        if (strayValues.Count == 0 || strayValues.Any(p => !known.Contains(p.Key)))
+            return false; // not written by us: leave it
+
+        var values = Load(schema);
+        foreach (var setting in schema.Settings)
+            if (Find(strayValues, setting.Path) is { } value)
+                values[setting.Key] = value.DeepClone();
+        // Delete before saving: on a case-insensitive file system the "stray" file may be the target itself.
+        File.Delete(stray);
+        Save(schema, values);
+        return true;
+    }
+
     /// <summary>The numeric value of a choice setting's current value, which may be stored as a name or a number.</summary>
     public static long? ChoiceValue(ModSetting setting, JsonNode? value)
     {
@@ -221,6 +258,98 @@ public static class ModSettings
         if (v.GetValueKind() == JsonValueKind.String)
             return setting.Choices.FirstOrDefault(c => c.Name.Equals(v.GetValue<string>(), StringComparison.OrdinalIgnoreCase))?.Value;
         return null;
+    }
+
+    /// <summary>
+    /// The settings file name a mod's own code uses, e.g. Graphics Essentials' <c>"Graphics.json"</c> (template
+    /// mods use <c>"Config.json"</c>, but nothing forces it). It's the <c>.json</c> string literal (<c>ldstr</c>) in the
+    /// configurator's methods, which build the path as <c>Path.Combine(ConfigFolder, "&lt;name&gt;.json")</c>; a
+    /// <c>const</c> is inlined there too. Null when there's none, or several.
+    /// </summary>
+    /// <param name="dll">The mod's DLL.</param>
+    /// <param name="typeNames">Full names of the types to look in (configurators first).</param>
+    internal static string? ConfigFileNameIn(string dll, IEnumerable<string> typeNames)
+    {
+        using var stream = File.OpenRead(dll);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        if (!pe.HasMetadata)
+            return null;
+        var reader = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+
+        var wanted = typeNames.ToList();
+        foreach (var typeName in wanted)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var handle in reader.TypeDefinitions)
+            {
+                var type = reader.GetTypeDefinition(handle);
+                var fullName = FullName(reader, type);
+                // Lambdas and iterators of the type live in nested compiler-generated types ("Configurator+<>c").
+                if (fullName != typeName && !fullName.StartsWith(typeName + "+", StringComparison.Ordinal))
+                    continue;
+                foreach (var methodHandle in type.GetMethods())
+                {
+                    var method = reader.GetMethodDefinition(methodHandle);
+                    if (method.RelativeVirtualAddress == 0)
+                        continue;
+                    var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
+                    if (il == null)
+                        continue;
+                    foreach (var literal in StringLiterals(reader, il))
+                        if (literal.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && IsSettingsFileName(literal))
+                            names.Add(literal);
+                }
+            }
+            if (names.Count == 1)
+                return names.First();
+            if (names.Count > 1)
+                return names.FirstOrDefault(n => n.Equals(ConfigFileName, StringComparison.OrdinalIgnoreCase));
+        }
+        return null;
+    }
+
+    private static bool IsSettingsFileName(string name) =>
+        !name.Contains('/') && !name.Contains('\\')
+        && !name.Equals("ModConfig.json", StringComparison.OrdinalIgnoreCase)
+        && !name.Equals("ModUserConfig.json", StringComparison.OrdinalIgnoreCase)
+        && !name.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase)
+        && !name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// String literals loaded by <c>ldstr</c> (0x72 + a user-string token, 0x70xxxxxx). A plain byte scan can meet
+    /// 0x72 inside another instruction's operand; requiring a valid user-string token filters those out.
+    /// </summary>
+    private static IEnumerable<string> StringLiterals(System.Reflection.Metadata.MetadataReader reader, byte[] il)
+    {
+        var heapSize = reader.GetHeapSize(System.Reflection.Metadata.Ecma335.HeapIndex.UserString);
+        for (var x = 0; x + 4 < il.Length; x++)
+        {
+            if (il[x] != 0x72 || il[x + 4] != 0x70)
+                continue;
+            var offset = il[x + 1] | il[x + 2] << 8 | il[x + 3] << 16;
+            if (offset <= 0 || offset >= heapSize)
+                continue;
+            string value;
+            try
+            {
+                value = reader.GetUserString(System.Reflection.Metadata.Ecma335.MetadataTokens.UserStringHandle(offset));
+            }
+            catch (BadImageFormatException)
+            {
+                continue;
+            }
+            yield return value;
+        }
+    }
+
+    private static string FullName(System.Reflection.Metadata.MetadataReader reader, System.Reflection.Metadata.TypeDefinition type)
+    {
+        var name = reader.GetString(type.Name);
+        var declaring = type.GetDeclaringType();
+        if (!declaring.IsNil)
+            return FullName(reader, reader.GetTypeDefinition(declaring)) + "+" + name;
+        var ns = reader.GetString(type.Namespace);
+        return ns.Length == 0 ? name : ns + "." + name;
     }
 
     private static string? ManagedDll(string modFolder, ModConfig config)

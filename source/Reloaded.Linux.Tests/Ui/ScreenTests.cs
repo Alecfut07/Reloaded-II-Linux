@@ -325,7 +325,7 @@ public sealed class ScreenTests : IDisposable
 
         // Assert
         var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(
-            Path.Combine(_services.Layout.ModUserConfigDir, "test.settings", "Config.json")))!;
+            Path.Combine(_services.Layout.ModUserConfigDir, "test.settings", "Graphics.json")))!;
         Assert.False(saved["DemoMode"]!.GetValue<bool>());
         Assert.Equal(1, saved["HUDStyle"]!.GetValue<int>());
         Assert.Equal(1280, saved["Width"]!.GetValue<int>());

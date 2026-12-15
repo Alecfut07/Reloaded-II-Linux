@@ -173,8 +173,13 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 
         Mods.Clear();
         foreach (var mod in _services.Mods.ForGame(_record.AppId))
-            Mods.Add(new ModItem(this, mod, ModSettings.Read(_services.Layout, mod.Folder, mod.Config) != null,
+        {
+            var settings = ModSettings.Read(_services.Layout, mod.Folder, mod.Config);
+            if (settings != null)
+                MoveMisplacedSettings(settings, mod.Config.ModName);
+            Mods.Add(new ModItem(this, mod, settings != null,
                 _services.Mods.Addons.List(mod.Config.ModId).Select(a => a.Label).ToList()));
+        }
 
         Libraries.Clear();
         var listed = new HashSet<string>(Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
@@ -233,6 +238,21 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     }
 
     private string? _modDefaultsNote;
+
+    /// <summary>Settings saved by an older version of this app under the wrong file name go where the mod reads them.</summary>
+    private void MoveMisplacedSettings(ModSettingsSchema settings, string modName)
+    {
+        try
+        {
+            if (ModSettings.MoveMisplacedValues(settings))
+                _modDefaultsNote = (_modDefaultsNote == null ? "" : _modDefaultsNote + " ") +
+                                   $"Moved your {modName} settings to {Path.GetFileName(settings.ConfigPath)}, the file the mod reads.";
+        }
+        catch (IOException e)
+        {
+            Error = e.Message;
+        }
+    }
 
     private string? TakeModDefaultsNote()
     {
