@@ -40,6 +40,12 @@ public sealed record GameProfile
     /// <summary>What mod authors ask of the load order, and which mods make others redundant.</summary>
     public List<ModRule> ModRules { get; init; } = [];
 
+    /// <summary>
+    /// Files written into a mod's user config folder (<c>User/Mods/&lt;ModId&gt;/</c>) when the mod is installed and
+    /// the file is missing, e.g. a controller mapping a mod can only create with a Windows-only settings program.
+    /// </summary>
+    public List<ModDefaultFile> ModDefaultFiles { get; init; } = [];
+
     /// <summary>Known add-on packs (folders copied into other mods), with their authors' install instructions as data.</summary>
     public List<AddonPack> AddonPacks { get; init; } = [];
 
@@ -60,6 +66,13 @@ public sealed record GameProfile
 /// <param name="Name">Display name.</param>
 /// <param name="ModId">Reloaded mod id, used to resolve the package and its dependencies.</param>
 public sealed record FeaturedMod(string Name, string ModId);
+
+/// <summary>A file a mod needs in its user config folder, written if missing.</summary>
+/// <param name="ModId">The mod.</param>
+/// <param name="Path">Path relative to the mod's user config folder.</param>
+/// <param name="Resource">Embedded resource name under <c>Profiles/</c> holding the bytes.</param>
+/// <param name="Description">What it is, for the status line.</param>
+public sealed record ModDefaultFile(string ModId, string Path, string Resource, string? Description = null);
 
 /// <summary>A mod author's instructions, applied by the mod list.</summary>
 public sealed record ModRule

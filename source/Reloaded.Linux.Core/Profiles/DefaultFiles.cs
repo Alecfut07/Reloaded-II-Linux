@@ -56,4 +56,27 @@ public static class DefaultFiles
         }
         return true;
     }
+
+    /// <summary>
+    /// Writes the profile's <see cref="GameProfile.ModDefaultFiles"/> for installed mods into their user config
+    /// folders, never over an existing file. Returns the entries written.
+    /// </summary>
+    public static List<ModDefaultFile> WriteModFilesIfMissing(GameProfile profile, ProfileStore store, string modUserConfigDir,
+        IEnumerable<string> installedModIds)
+    {
+        var installed = new HashSet<string>(installedModIds, StringComparer.OrdinalIgnoreCase);
+        var written = new List<ModDefaultFile>();
+        foreach (var file in profile.ModDefaultFiles.Where(f => installed.Contains(f.ModId)))
+        {
+            var path = Path.Combine(modUserConfigDir, Reloaded.Mod.Loader.IO.Utility.IOEx.ForceValidFilePath(file.ModId), file.Path);
+            if (File.Exists(path))
+                continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllBytes(temp, store.ReadResource(file.Resource));
+            File.Move(temp, path, overwrite: false);
+            written.Add(file);
+        }
+        return written;
+    }
 }

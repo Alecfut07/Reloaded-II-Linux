@@ -90,6 +90,20 @@ public sealed partial class ModItem : ObservableObject
     private void Uninstall() => _owner.Uninstall(this);
 }
 
+/// <summary>
+/// An installed mod that isn't in this game's list: a library (switched on automatically when a mod needs it) or a
+/// mod made for other games.
+/// </summary>
+public sealed partial class LibraryItem(GamePageViewModel owner, string id, string name, string reason)
+{
+    public string Id { get; } = id;
+    public string Name { get; } = name;
+    public string Reason { get; } = reason;
+
+    [RelayCommand]
+    private void Uninstall() => owner.Uninstall(Id, Name);
+}
+
 /// <summary>One game: its mods in load order, Play, Repair and removal.</summary>
 public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 {
@@ -105,6 +119,8 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         _record = services.Registry.Find(record.SteamAppId) ?? record;
         _profile = services.Profiles.Find(record.AppId);
         Reload();
+        if (_modDefaultsNote != null)
+            Status = TakeModDefaultsNote();
         if (ModSettings.RuntimeDirectory == null)
             Error = "Mod settings can't be shown in this build of the app (its .NET files aren't on disk). Please report this.";
     }
@@ -113,6 +129,10 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     public GameRecord Record => _record;
     public ObservableCollection<ModItem> Mods { get; } = [];
     public bool HasMods => Mods.Count > 0;
+
+    /// <summary>Installed mods not listed for this game (libraries, other games' mods).</summary>
+    public ObservableCollection<LibraryItem> Libraries { get; } = [];
+    public bool HasLibraries => Libraries.Count > 0;
 
     /// <summary>Some mod needs one that isn't installed.</summary>
     [ObservableProperty]
@@ -148,14 +168,77 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 
     internal void Reload()
     {
+        var all = _services.Mods.All();
+        WriteModDefaults(all.Select(m => m.Config.ModId));
+
         Mods.Clear();
         foreach (var mod in _services.Mods.ForGame(_record.AppId))
             Mods.Add(new ModItem(this, mod, ModSettings.Read(_services.Layout, mod.Folder, mod.Config) != null,
                 _services.Mods.Addons.List(mod.Config.ModId).Select(a => a.Label).ToList()));
+
+        Libraries.Clear();
+        var listed = new HashSet<string>(Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var (config, _) in all.Where(m => !listed.Contains(m.Config.ModId)).OrderBy(m => m.Config.ModName, StringComparer.CurrentCultureIgnoreCase))
+            Libraries.Add(new LibraryItem(this, config.ModId, config.ModName, LibraryReason(config, all.Select(m => m.Config).ToList())));
+        OnPropertyChanged(nameof(HasLibraries));
         OnPropertyChanged(nameof(HasMods));
         OnPropertyChanged(nameof(GameFilesText));
         OnPropertyChanged(nameof(HasGameFiles));
         RefreshRows();
+    }
+
+    /// <summary>Why an installed mod isn't in this game's list.</summary>
+    private string LibraryReason(Reloaded.Mod.Loader.IO.Config.ModConfig config, List<Reloaded.Mod.Loader.IO.Config.ModConfig> all)
+    {
+        var listed = new HashSet<string>(Mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        // Who needs it, directly or through another library.
+        var neededBy = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>([config.ModId]);
+        while (queue.TryDequeue(out var id))
+        {
+            foreach (var dependent in all.Where(m => m.ModDependencies.Contains(id, StringComparer.OrdinalIgnoreCase) && seen.Add(m.ModId)))
+            {
+                if (listed.Contains(dependent.ModId))
+                    neededBy.Add(dependent.ModName);
+                else
+                    queue.Enqueue(dependent.ModId);
+            }
+        }
+        if (neededBy.Count > 0)
+            return $"Loads automatically when these are on: {string.Join(", ", neededBy.Distinct())}.";
+        if (config.SupportedAppId.Length > 0)
+            return $"Made for other games ({string.Join(", ", config.SupportedAppId.Take(4))}{(config.SupportedAppId.Length > 4 ? ", …" : "")}), not this one. Not needed here.";
+        return config.IsLibrary
+            ? "A library none of this game's mods uses. Not needed here."
+            : "Not marked for any game. Not needed here.";
+    }
+
+    /// <summary>Files mods need that only their Windows settings programs would create (e.g. a controller mapping).</summary>
+    private void WriteModDefaults(IEnumerable<string> installed)
+    {
+        if (_profile == null)
+            return;
+        try
+        {
+            var written = DefaultFiles.WriteModFilesIfMissing(_profile, _services.Profiles, _services.Layout.ModUserConfigDir, installed);
+            var described = written.Where(w => w.Description != null).ToList();
+            if (described.Count > 0)
+                _modDefaultsNote = $"Added a default {string.Join(", ", described.Select(d => d.Description))} ({string.Join(", ", described.Select(d => d.ModId))}).";
+        }
+        catch (IOException e)
+        {
+            Error = e.Message;
+        }
+    }
+
+    private string? _modDefaultsNote;
+
+    private string? TakeModDefaultsNote()
+    {
+        var note = _modDefaultsNote;
+        _modDefaultsNote = null;
+        return note;
     }
 
     /// <summary>Positions, move buttons and notes (missing dependencies, mods made redundant by another).</summary>
@@ -276,16 +359,19 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         }
     }
 
-    internal void Uninstall(ModItem mod)
+    internal void Uninstall(ModItem mod) => Uninstall(mod.Id, mod.Name);
+
+    internal void Uninstall(string id, string name)
     {
-        var dependents = _services.Mods.Dependents(mod.Id);
+        Error = null;
+        var dependents = _services.Mods.Dependents(id);
         if (dependents.Count > 0)
         {
-            Error = $"{mod.Name} is needed by: {string.Join(", ", dependents)}. Uninstall those first.";
+            Error = $"{name} is needed by: {string.Join(", ", dependents)}. Uninstall those first.";
             return;
         }
-        _services.Mods.Uninstall(mod.Id);
-        Status = $"{mod.Name} uninstalled.";
+        _services.Mods.Uninstall(id);
+        Status = $"{name} uninstalled.";
         Reload();
     }
 
@@ -297,8 +383,37 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
                 _services.Mods.Move(_record.AppId, rule.ModId, 0);
     }
 
-    [RelayCommand(CanExecute = nameof(NotBusy))]
-    private void Play() => _services.Play(_record);
+    /// <summary>
+    /// Starts the game through Steam. Play then rests for a while: Steam takes seconds to start the game, and a second
+    /// press (or the controller's A reaching this window late) would only queue another launch.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanPlay))]
+    private async Task Play()
+    {
+        _services.Play(_record);
+        Launching = true;
+        Status = $"Starting {_record.Name} through Steam…";
+        try
+        {
+            await Task.Delay(PlayCooldown);
+        }
+        finally
+        {
+            Launching = false;
+        }
+    }
+
+    /// <summary>How long Play stays disabled after a press.</summary>
+    public static TimeSpan PlayCooldown { get; set; } = TimeSpan.FromSeconds(20);
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PlayCommand))]
+    [NotifyPropertyChangedFor(nameof(PlayLabel))]
+    private bool _launching;
+
+    public string PlayLabel => Launching ? "Starting…" : "Play";
+
+    private bool CanPlay() => !Busy && !Launching;
 
     [RelayCommand(CanExecute = nameof(NotBusy))]
     private async Task InstallFromFile()
@@ -326,14 +441,17 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
                     ApplyLoadRules(ids);
                     Reload();
                     var names = Mods.Where(m => ids.Contains(m.Id, StringComparer.OrdinalIgnoreCase)).Select(m => m.Name).ToList();
-                    var installedText = names.Count > 0
-                        ? $"Installed {string.Join(", ", names)}."
-                        : $"Installed {string.Join(", ", ids)}, but it isn't made for this game, so it isn't listed here.";
+                    var others = Libraries.Where(l => ids.Contains(l.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+                    var parts = new List<string>();
+                    if (names.Count > 0)
+                        parts.Add($"Installed {string.Join(", ", names)}. Switch it on below.");
+                    parts.AddRange(others.Select(o => $"Installed {o.Name}: it's under Libraries and other mods, not in the list. {o.Reason}"));
+                    var installedText = string.Join(" ", parts);
                     var withAddons = ids.Where(id => _services.Mods.Addons.List(id).Count > 0).ToList();
                     if (withAddons.Count > 0)
                         installedText += $" Its add-ons were put back ({string.Join(", ", withAddons.SelectMany(id => _services.Mods.Addons.List(id)).Select(a => a.Label))}).";
                     var dependencies = await DownloadDependenciesAsync(ids);
-                    Status = $"{installedText}{dependencies} Switch it on below.";
+                    Status = $"{installedText}{dependencies} {TakeModDefaultsNote()}".Trim();
                     break;
 
                 case ArchiveKind.GameFiles or ArchiveKind.AddonFiles:

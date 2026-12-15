@@ -39,6 +39,18 @@
     }
   ],
 
+  // Custom Mapping for Heroes Controller Hook reads User/Mods/<id>/Controller1..4.json (players 1-4) and does
+  // nothing without them; only its Windows (WPF) program creates them. These map Steam Input's Xbox pad
+  // ("XInput 0".."XInput 3"): A jump, B action, X/Y formation, LB/RB camera, LT/RT trigger rotation,
+  // Back or R3 Team Blast, Start, D-pad, both sticks. Indices are Reloaded.Input's (button = position in
+  // Vortice.XInput.GamepadButtons, axis 0-5 = LX LY RX RY LT RT). Never written over the user's own mapping.
+  "modDefaultFiles": [
+    { "modId": "sonicheroes.controller.hook.custom", "path": "Controller1.json", "resource": "tsonic_win.exe/Controller1.json", "description": "Steam Deck controller mapping" },
+    { "modId": "sonicheroes.controller.hook.custom", "path": "Controller2.json", "resource": "tsonic_win.exe/Controller2.json" },
+    { "modId": "sonicheroes.controller.hook.custom", "path": "Controller3.json", "resource": "tsonic_win.exe/Controller3.json" },
+    { "modId": "sonicheroes.controller.hook.custom", "path": "Controller4.json", "resource": "tsonic_win.exe/Controller4.json" }
+  ],
+
   // 4x GUI (GameBanana): "drag and drop the contents of 00a_widescreen_revamp_main into widescreen revamp's mod
   // folder"; the Sonic silhouette and Heroes icon add-ons the same way (one or the other: both replace the same 4
   // files); "01_definitive_character_visual_overhaul_support into your mod folder containing Definitive Character

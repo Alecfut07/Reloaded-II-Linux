@@ -1,0 +1,189 @@
+{
+  "Mappings": {
+    "0": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 12,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "1": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 13,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "2": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 14,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "3": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 15,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "4": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 1,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "5": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 2,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "6": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 3,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "7": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 4,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "8": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 10,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "9": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 9,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "10": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 5,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "11": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 6,
+          "Inverted": false
+        },
+        "1": {
+          "ControllerId": "XInput 3",
+          "Index": 8,
+          "Inverted": false
+        }
+      },
+      "MappingType": 0
+    },
+    "12": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 0,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    },
+    "13": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 1,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    },
+    "14": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 2,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    },
+    "15": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 3,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    },
+    "16": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 4,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    },
+    "17": {
+      "Mappings": {
+        "0": {
+          "ControllerId": "XInput 3",
+          "Index": 5,
+          "Inverted": false
+        }
+      },
+      "MappingType": 1
+    }
+  }
+}

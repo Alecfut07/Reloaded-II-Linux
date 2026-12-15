@@ -21,9 +21,39 @@ public partial class MainWindow : Window
     public void EnableGamepad() =>
         _gamepad ??= SdlGamepad.Start(action => Dispatcher.UIThread.Post(() => HandleGamepad(action)));
 
+    private bool _seenActive;
+    private bool _active;
+
+    /// <summary>
+    /// Whether controller input reaches this window. SDL reads the pad in the background (we have no SDL window), so
+    /// while the game is in front its button presses would also press our focused button (Play again). Input stops
+    /// once this window has lost activation to another window and resumes when it's back. A window that never
+    /// reports activation (some compositors) keeps input, so the controller can't end up dead.
+    /// </summary>
+    public bool AcceptsGamepad => _active || !_seenActive;
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        Activated += (_, _) => NoteActivation(true);
+        Deactivated += (_, _) => NoteActivation(false);
+    }
+
+    /// <summary>Records activation changes (from the window events; tests call it directly).</summary>
+    internal void NoteActivation(bool active)
+    {
+        _active = active;
+        if (active)
+            _seenActive = true;
+    }
+
     /// <summary>Applies a controller action to this window. Public so tests can drive it.</summary>
-    public void HandleGamepad(GamepadAction action) =>
+    public void HandleGamepad(GamepadAction action)
+    {
+        if (!AcceptsGamepad)
+            return;
         FocusNavigator.Handle(this, action, () => (DataContext as MainViewModel)?.GoBack() ?? false);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {

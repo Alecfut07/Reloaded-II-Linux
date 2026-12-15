@@ -163,4 +163,31 @@ public sealed class GamepadNavigationTests : IDisposable
         // Assert
         Assert.Equal("‹ Games", (Focused(window) as Button)?.Content);
     }
+
+    [AvaloniaFact]
+    public void ControllerIsIgnoredWhileAnotherWindowIsInFront()
+    {
+        // Arrange: our window active, focus on Play (as after pressing it)
+        var (window, vm) = Open();
+        var page = new GamePageViewModel(_services, vm, _heroes);
+        vm.Navigate(page);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.AcceptsGamepad); // never activated yet (some compositors never say): input works
+        window.NoteActivation(true);
+
+        // Act: the game's window comes to the front; B is pressed in the game
+        window.NoteActivation(false);
+        Press(window, GamepadAction.Back);
+
+        // Assert: our page didn't react
+        Assert.False(window.AcceptsGamepad);
+        Assert.Same(page, vm.Current);
+
+        // Act 2: back to our window
+        window.NoteActivation(true);
+        Press(window, GamepadAction.Back);
+
+        // Assert 2
+        Assert.IsType<GamesViewModel>(vm.Current);
+    }
 }

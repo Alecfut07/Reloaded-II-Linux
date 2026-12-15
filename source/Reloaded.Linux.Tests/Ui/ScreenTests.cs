@@ -476,4 +476,78 @@ public sealed class ScreenTests : IDisposable
         var back = Assert.IsType<GamePageViewModel>(nav.Page);
         Assert.Contains("Copied 1 file(s)", back.Status);
     }
+
+    [AvaloniaFact]
+    public async Task LibrariesAreListedWithWhyAndControllerMappingIsAdded()
+    {
+        // Arrange: SH:FE needs the redirector (a library), CriFs V2 is for other games, and Custom Mapping
+        AppConfigWriter.Write(_services.Layout, "tsonic_win.exe", "Sonic Heroes", _heroes.ExePath, null);
+        string Zip(string name, string json)
+        {
+            var path = Path.Combine(_tmp, name + ".zip");
+            File.WriteAllBytes(path, ZipFixture.Make(("ModConfig.json", json)));
+            return path;
+        }
+        await _services.Mods.InstallFromArchiveAsync(Zip("fe",
+            """{ "ModId": "sonicheroes.utils.fixededition", "ModName": "SH:FE", "SupportedAppId": ["tsonic_win.exe"], "ModDependencies": ["reloaded.universal.redirector"] }"""));
+        var custom = Path.Combine(_services.Layout.ModUserConfigDir, "sonicheroes.controller.hook.custom");
+        Directory.CreateDirectory(custom);
+        File.WriteAllText(Path.Combine(custom, "Controller2.json"), "the user's own");
+        var nav = new Nav();
+        var vm = new GamePageViewModel(_services, nav, _heroes);
+
+        // Act
+        await vm.InstallArchiveAsync(Zip("redirector",
+            """{ "ModId": "reloaded.universal.redirector", "ModName": "Reloaded File Redirector", "IsLibrary": true, "SupportedAppId": [] }"""));
+        var redirectorStatus = vm.Status;
+        await vm.InstallArchiveAsync(Zip("crifs",
+            """{ "ModId": "crifs.v2.hook", "ModName": "CRI FileSystem V2 Hook", "SupportedAppId": ["p4g.exe", "p5r.exe"] }"""));
+        await vm.InstallArchiveAsync(Zip("custom",
+            """{ "ModId": "sonicheroes.controller.hook.custom", "ModName": "Custom Mapping for Heroes Controller Hook", "SupportedAppId": ["tsonic_win.exe"] }"""));
+        var customStatus = vm.Status;
+        Show(vm, "12-game-libraries");
+
+        // Assert: both visible under libraries, with the reason; no "switch it on" for them
+        Assert.Contains("under Libraries and other mods", redirectorStatus);
+        Assert.DoesNotContain("Switch it on", redirectorStatus);
+        Assert.Equal("Loads automatically when these are on: SH:FE.", vm.Libraries.Single(l => l.Id == "reloaded.universal.redirector").Reason);
+        Assert.StartsWith("Made for other games (p4g.exe, p5r.exe)", vm.Libraries.Single(l => l.Id == "crifs.v2.hook").Reason);
+        vm.Libraries.Single(l => l.Id == "crifs.v2.hook").UninstallCommand.Execute(null);
+        Assert.DoesNotContain(vm.Libraries, l => l.Id == "crifs.v2.hook");
+
+        // Assert: default Steam Deck mapping written for players 1, 3, 4; the user's own player 2 kept
+        Assert.Contains("Steam Deck controller mapping", customStatus);
+        var player1 = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(custom, "Controller1.json")))!;
+        Assert.Equal("XInput 0", player1["Mappings"]!["0"]!["Mappings"]!["0"]!["ControllerId"]!.GetValue<string>()); // Jump
+        Assert.Equal(12, player1["Mappings"]!["0"]!["Mappings"]!["0"]!["Index"]!.GetValue<int>()); // A
+        Assert.Equal(1, player1["Mappings"]!["12"]!["MappingType"]!.GetValue<int>()); // left stick X is an axis
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(custom, "Controller2.json")));
+        Assert.Contains("XInput 3", File.ReadAllText(Path.Combine(custom, "Controller4.json")));
+    }
+
+    [AvaloniaFact]
+    public async Task PlayRestsAfterAPress()
+    {
+        // Arrange
+        var previous = GamePageViewModel.PlayCooldown;
+        GamePageViewModel.PlayCooldown = TimeSpan.FromMilliseconds(50);
+        try
+        {
+            var vm = new GamePageViewModel(_services, new Nav(), _heroes);
+
+            // Act
+            var play = vm.PlayCommand.ExecuteAsync(null);
+
+            // Assert
+            Assert.False(vm.PlayCommand.CanExecute(null));
+            Assert.Equal("Starting…", vm.PlayLabel);
+            Assert.Single(_opened);
+            await play;
+            Assert.True(vm.PlayCommand.CanExecute(null));
+        }
+        finally
+        {
+            GamePageViewModel.PlayCooldown = previous;
+        }
+    }
 }
