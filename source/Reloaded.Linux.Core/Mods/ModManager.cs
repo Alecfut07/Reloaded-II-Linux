@@ -279,8 +279,45 @@ public sealed class ModManager(HostLayout layout)
         app.EnabledMods = (app.EnabledMods ?? []).Where(m => !m.Equals(modId, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (app.EnabledMods.Length == before)
             return false;
+        app.EnabledMods = WithoutUnusedLibraries(appId, app.EnabledMods);
         AppConfigWriter.Save(layout, app);
         return true;
+    }
+
+    /// <summary>
+    /// Disables libraries that were only enabled as some mod's dependency (they aren't in the game's list, so they
+    /// have no switch) once no enabled mod needs them any more; otherwise turning every mod off would still load
+    /// them (e.g. the File Redirector, which hooks the game's file access). Returns the ids disabled.
+    /// </summary>
+    public List<string> DisableUnusedLibraries(string appId)
+    {
+        var app = AppConfigWriter.Read(layout, appId);
+        if (app?.EnabledMods is not { Length: > 0 } enabled)
+            return [];
+        var kept = WithoutUnusedLibraries(appId, enabled);
+        if (kept.Length == enabled.Length)
+            return [];
+        app.EnabledMods = kept;
+        AppConfigWriter.Save(layout, app);
+        return enabled.Where(id => !kept.Contains(id, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
+    private string[] WithoutUnusedLibraries(string appId, string[] enabled)
+    {
+        var all = All().ToDictionary(m => m.Config.ModId, m => m.Config, StringComparer.OrdinalIgnoreCase);
+        var listed = new HashSet<string>(ForGame(appId).Select(m => m.Config.ModId), StringComparer.OrdinalIgnoreCase);
+        var needed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Need(string id)
+        {
+            if (!needed.Add(id) || !all.TryGetValue(id, out var config))
+                return;
+            foreach (var dependency in config.ModDependencies)
+                Need(dependency);
+        }
+        // Mods with a switch (and ids not installed any more, which aren't ours to judge) stay as they are.
+        foreach (var id in enabled.Where(id => listed.Contains(id) || !all.ContainsKey(id)))
+            Need(id);
+        return enabled.Where(needed.Contains).ToArray();
     }
 
     /// <summary>

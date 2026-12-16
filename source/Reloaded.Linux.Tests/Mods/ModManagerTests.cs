@@ -109,6 +109,48 @@ public sealed class ModManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task TurningOffTheLastModThatNeedsALibraryTurnsTheLibraryOff()
+    {
+        // Arrange: two Heroes mods share the redirector (a library for no game, so it has no switch in the list)
+        await _mods.InstallFromArchiveAsync(Archive("a.zip",
+            ("ModConfig.json", ModConfig("heroes.a", "A", ["tsonic_win.exe"], ["reloaded.universal.redirector"]))));
+        await _mods.InstallFromArchiveAsync(Archive("b.zip",
+            ("ModConfig.json", ModConfig("heroes.b", "B", ["tsonic_win.exe"], ["reloaded.universal.redirector"]))));
+        await _mods.InstallFromArchiveAsync(Archive("r.zip",
+            ("ModConfig.json", ModConfig("reloaded.universal.redirector", "Redirector", ["reloaded-ii"]))));
+        _mods.Enable("tsonic_win.exe", "heroes.a");
+        _mods.Enable("tsonic_win.exe", "heroes.b");
+
+        // Act
+        _mods.Disable("tsonic_win.exe", "heroes.a");
+        var afterFirst = AppConfigWriter.Read(_layout, "tsonic_win.exe")!.EnabledMods;
+        _mods.Disable("tsonic_win.exe", "heroes.b");
+        var afterBoth = AppConfigWriter.Read(_layout, "tsonic_win.exe")!.EnabledMods;
+
+        // Assert
+        Assert.Contains("reloaded.universal.redirector", afterFirst);
+        Assert.Empty(afterBoth);
+    }
+
+    [Fact]
+    public async Task LibrariesLeftOnWithNoModNeedingThemAreTurnedOff()
+    {
+        // Arrange: what earlier versions left behind (every mod off, the library still on)
+        await _mods.InstallFromArchiveAsync(Archive("r.zip",
+            ("ModConfig.json", ModConfig("reloaded.universal.redirector", "Redirector", ["reloaded-ii"]))));
+        var app = AppConfigWriter.Read(_layout, "tsonic_win.exe")!;
+        app.EnabledMods = ["reloaded.universal.redirector", "not.installed"];
+        AppConfigWriter.Save(_layout, app);
+
+        // Act
+        var disabled = _mods.DisableUnusedLibraries("tsonic_win.exe");
+
+        // Assert
+        Assert.Equal(["reloaded.universal.redirector"], disabled);
+        Assert.Equal(["not.installed"], AppConfigWriter.Read(_layout, "tsonic_win.exe")!.EnabledMods);
+    }
+
+    [Fact]
     public async Task DisableKeepsOrderAndUninstallCleansEveryGame()
     {
         // Arrange

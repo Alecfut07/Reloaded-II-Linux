@@ -168,6 +168,14 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 
     internal void Reload()
     {
+        // Libraries left on by earlier versions, which never turned them off with the mod that needed them.
+        try
+        {
+            _services.Mods.DisableUnusedLibraries(_record.AppId);
+        }
+        catch (IOException)
+        {
+        }
         var all = _services.Mods.All();
         WriteModDefaults(all.Select(m => m.Config.ModId));
 
