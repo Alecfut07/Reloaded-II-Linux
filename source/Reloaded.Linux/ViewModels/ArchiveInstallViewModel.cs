@@ -157,6 +157,14 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
 
     public string GameFilesText => string.Join("\n", _archive.GameFiles);
 
+    /// <summary>The game profile's warnings about these files (e.g. one that breaks the game under Proton).</summary>
+    public string? GameFilesWarning => IsGameFiles && _services.Profiles.Find(_record.AppId) is { } profile
+        ? string.Join("\n", profile.GameFileWarnings
+            .Where(w => _archive.GameFiles.Any(f => f.Equals(w.File, StringComparison.OrdinalIgnoreCase)))
+            .Select(w => w.Warning)) is { Length: > 0 } text ? text : null
+        : null;
+    public bool HasGameFilesWarning => GameFilesWarning != null;
+
     public string GameFilesNote =>
         _archive.GameFiles.Any(f => Path.GetFileNameWithoutExtension(f).Equals(_record.Proxy, StringComparison.OrdinalIgnoreCase) && f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             ? $"{_record.Proxy}.dll is also the name Reloaded's loader uses for this game, so the loader will move to another DLL name the game loads. " +

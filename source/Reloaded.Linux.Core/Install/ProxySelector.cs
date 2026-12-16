@@ -29,7 +29,9 @@ public static class ProxySelector
     /// <param name="imports">DLL names the exe imports (any case, with or without <c>.dll</c>).</param>
     /// <param name="architecture">The exe's architecture.</param>
     /// <param name="pinned">Profile's <c>preferredProxy</c>, if any.</param>
-    public static List<string> Candidates(IEnumerable<string> imports, PeArchitecture architecture, string? pinned = null)
+    /// <param name="avoid">Profile's <c>avoidProxies</c>: names that break the game; listed last, as a last resort.</param>
+    public static List<string> Candidates(IEnumerable<string> imports, PeArchitecture architecture, string? pinned = null,
+        IEnumerable<string>? avoid = null)
     {
         var supported = architecture switch
         {
@@ -46,7 +48,8 @@ public static class ProxySelector
         foreach (var name in Preferred.Concat(usable))
             if (usable.Contains(name) && !ordered.Contains(name))
                 ordered.Add(name);
-        return ordered;
+        var avoided = new HashSet<string>((avoid ?? []).Select(StripDll), StringComparer.OrdinalIgnoreCase);
+        return ordered.OrderBy(avoided.Contains).ToList();
     }
 
     /// <summary>

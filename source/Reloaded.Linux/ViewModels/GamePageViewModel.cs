@@ -146,6 +146,13 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     public string GameFilesText => string.Join(", ", _record.GameFiles);
     public bool HasGameFiles => _record.GameFiles.Count > 0;
 
+    /// <summary>Set when the loader uses a DLL name the game's profile avoids, and Repair can move it.</summary>
+    public string? ProxyWarning => _services.Setup?.BetterProxy(_record) is { } better
+        ? $"Reloaded's loader is installed as {_record.Proxy}.dll. {_services.Profiles.Find(_record.AppId)?.AvoidProxiesReason} " +
+          $"Press Repair to move it to {better}.dll (Steam restarts)."
+        : null;
+    public bool HasProxyWarning => ProxyWarning != null;
+
     /// <summary>Raised after a row moved, so the view can keep the controller's focus on the button that moved it.</summary>
     public event Action<ModItem, int>? Moved;
 
@@ -598,9 +605,13 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         Busy = true;
         try
         {
+            if (setup.BetterProxy(_record) is { } proxy)
+                _record = setup.MoveLoader(_record, proxy);
             _record = await setup.InstallLoaderAsync(_record, _services.Http, _services.LoaderRelease);
             _record = await setup.EnableAsync(_record);
             Status = "Repaired.";
+            OnPropertyChanged(nameof(ProxyWarning));
+            OnPropertyChanged(nameof(HasProxyWarning));
         }
         catch (Exception e)
         {

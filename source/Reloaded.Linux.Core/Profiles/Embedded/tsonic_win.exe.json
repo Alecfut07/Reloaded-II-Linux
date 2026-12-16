@@ -9,8 +9,18 @@
     { "name": "Heroes Controller Hook", "modId": "sonicheroes.controller.hook" }
   ],
 
-  // Heroes imports DirectSound; d3d8 is supplied by DXVK in Proton and must not be the proxy.
-  "preferredProxy": "dsound",
+  // d3d8 is supplied by DXVK in Proton and must not be the proxy. Tested on a Steam Deck (Proton): with the loader
+  // as dsound.dll (forwarding to Wine's DirectSound) the sound effects come out corrupted, even with no mods; as
+  // winmm.dll everything is clean, 3D Sound included.
+  "preferredProxy": "winmm",
+  "avoidProxies": [ "dsound" ],
+  "avoidProxiesReason": "Under Proton that corrupts Sonic Heroes' sound effects.",
+
+  // IndirectSound (dsound.dll + dsound.ini) fixes Heroes' sound on Windows 10/11; under Proton, Wine's own
+  // DirectSound already does that, and IndirectSound corrupts the sound effects (Steam Deck test).
+  "gameFileWarnings": [
+    { "file": "dsound.dll", "warning": "Not needed on Linux: Proton already plays Sonic Heroes' sound correctly, and this DirectSound replacement (IndirectSound) corrupts its sound effects there. Install it only to test." }
+  ],
 
   "conflictFiles": [
     {

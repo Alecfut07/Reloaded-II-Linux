@@ -55,4 +55,16 @@ public class ProxySelectorTests
         Assert.Equal("WINEDLLOVERRIDES=\"dsound=n,b\" %command%", ProxySelector.LaunchOptions("DSOUND.dll"));
         Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b\" PROTON_USE_WINED3D=1 %command%", ProxySelector.LaunchOptions("winmm", " PROTON_USE_WINED3D=1 "));
     }
+
+    [Fact]
+    public void AvoidedProxiesComeLast()
+    {
+        // Act
+        var candidates = ProxySelector.Candidates(["dsound.dll", "winmm.dll", "dinput8.dll"], PeArchitecture.X86, "dsound", ["DSOUND.dll"]);
+        var onlyAvoided = ProxySelector.Candidates(["dsound.dll"], PeArchitecture.X86, avoid: ["dsound"]);
+
+        // Assert
+        Assert.Equal(["winmm", "dinput8", "dsound"], candidates);
+        Assert.Equal(["dsound"], onlyAvoided);
+    }
 }

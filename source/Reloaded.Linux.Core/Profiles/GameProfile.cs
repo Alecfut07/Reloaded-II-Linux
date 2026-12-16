@@ -22,6 +22,18 @@ public sealed record GameProfile
     /// <summary>ASI loader proxy DLL to use instead of the generic pick (without <c>.dll</c>), e.g. <c>dsound</c>.</summary>
     public string? PreferredProxy { get; init; }
 
+    /// <summary>
+    /// Proxy names that break the game under Proton (e.g. Heroes' sound effects with the loader as <c>dsound</c>).
+    /// Never chosen while another fits; a game already set up with one is moved by Repair.
+    /// </summary>
+    public List<string> AvoidProxies { get; init; } = [];
+
+    /// <summary>Why <see cref="AvoidProxies"/> are avoided, shown on the game page while the loader still uses one.</summary>
+    public string? AvoidProxiesReason { get; init; }
+
+    /// <summary>Warnings shown before copying a file into the game folder (e.g. a DLL that breaks the game under Proton).</summary>
+    public List<GameFileWarning> GameFileWarnings { get; init; } = [];
+
     /// <summary>Files in the game folder that conflict with mod loading.</summary>
     public List<ConflictFile> ConflictFiles { get; init; } = [];
 
@@ -134,6 +146,11 @@ public sealed record AddonPackPart
 /// <param name="Warning">Text shown to the user.</param>
 /// <param name="Action">What the fix button does.</param>
 public sealed record ConflictFile(string Path, string Warning, ConflictAction Action);
+
+/// <summary>A warning about a file for the game folder.</summary>
+/// <param name="File">File name relative to the game folder, any case.</param>
+/// <param name="Warning">Text shown to the user.</param>
+public sealed record GameFileWarning(string File, string Warning);
 
 /// <summary>Fix for a <see cref="ConflictFile"/>.</summary>
 public enum ConflictAction

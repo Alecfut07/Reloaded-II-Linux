@@ -20,6 +20,7 @@
         <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
           <TextBlock Text="{Binding GameFilesText}" FontFamily="monospace" />
         </Border>
+        <TextBlock Classes="warning" Text="{Binding GameFilesWarning}" TextWrapping="Wrap" IsVisible="{Binding HasGameFilesWarning}" />
         <TextBlock Classes="subtle" Text="{Binding GameFilesNote}" TextWrapping="Wrap" />
       </StackPanel>
     </StackPanel>

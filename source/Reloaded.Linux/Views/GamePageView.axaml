@@ -13,6 +13,7 @@
     <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <TextBlock Classes="warning" Text="{Binding ProxyWarning}" TextWrapping="Wrap" IsVisible="{Binding HasProxyWarning}" />
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding HasGameFiles}">
         <TextBlock Classes="subtle" VerticalAlignment="Center" TextWrapping="Wrap">
           <Run Text="In the game folder:" />

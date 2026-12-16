@@ -72,7 +72,7 @@ public sealed class GameSetupTests : IDisposable
 
         // Assert 1
         Assert.Null(plan.AdoptAppId);
-        Assert.Equal("dsound", record.Proxy);
+        Assert.Equal("winmm", record.Proxy); // not dsound: that corrupts Heroes' sound effects under Proton
         Assert.Equal(SetupStage.ShortcutAdded, record.Stage);
         var shortcut = Assert.Single(Steam.ListShortcuts(Account));
         Assert.Equal($"\"{_exe}\"", shortcut.ExeField);
@@ -95,7 +95,7 @@ public sealed class GameSetupTests : IDisposable
 
         // Assert 3
         Assert.Equal(SetupStage.LoaderInstalled, record.Stage);
-        Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "winmm.dll")));
         Assert.True(File.Exists(Path.Combine(_gameDir, AsiDeployer.BootstrapperAsiName)));
         Assert.True(File.Exists(LoaderConfigWriter.PathIn(Steam.AppDataDir(record.SteamAppId))));
         var app = AppConfigWriter.Read(_layout, "tsonic_win.exe")!;
@@ -107,7 +107,7 @@ public sealed class GameSetupTests : IDisposable
 
         // Assert 4
         Assert.Equal(SetupStage.Enabled, record.Stage);
-        Assert.Equal("WINEDLLOVERRIDES=\"dsound=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
         Assert.Equal(SetupStage.Enabled, GameRegistry.Load(_layout.DataRoot).Find(record.SteamAppId)!.Stage); // persisted
         Assert.Equal(2, _control.Starts); // restarted after each Steam write
         Assert.True(_control.Running);
@@ -126,6 +126,7 @@ public sealed class GameSetupTests : IDisposable
         MakePrefix(record.SteamAppId);
         FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
         record = await setup.InstallLoaderAsync(record, http.Client(), loader);
+        record = setup.MoveLoader(record, "dsound"); // as set up before Heroes avoided dsound
         record = await setup.EnableAsync(record);
         File.WriteAllText(Path.Combine(_gameDir, "dsound.ini"), "the user's own ini");
         var zip = Path.Combine(_tmp, "dsound.7z");
@@ -151,6 +152,37 @@ public sealed class GameSetupTests : IDisposable
         Assert.Equal("the user's own ini", File.ReadAllText(Path.Combine(_gameDir, "dsound.ini")));
         Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "winmm.dll")));
         Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+    }
+
+    [Fact]
+    public async Task HeroesSetUpWithTheLoaderAsDsoundIsMovedToWinmmByRepair()
+    {
+        // Arrange: an older setup (loader as dsound.dll, which corrupts the sound effects under Proton)
+        var setup = NewSetup(out var registry);
+        var release = ZipFixture.SyntheticRelease();
+        var loader = new LoaderRelease("test", "https://x.invalid/Release.zip", ZipFixture.Sha256(release));
+        var http = new FakeHttp().Serve(loader.Url, release);
+        var plan = setup.Prepare(Heroes(), "Sonic Heroes");
+        var record = await setup.AddToSteamAsync(plan, plan.CompatToolChoices[0]);
+        MakePrefix(record.SteamAppId);
+        FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
+        record = await setup.InstallLoaderAsync(record, http.Client(), loader);
+        record = setup.MoveLoader(record, "dsound");
+        record = await setup.EnableAsync(record);
+        string[] imports = ["KERNEL32.dll", "d3d8.dll", "DSOUND.dll", "WINMM.dll"];
+
+        // Act
+        var better = setup.BetterProxy(record, imports);
+        record = setup.MoveLoader(record, better!);
+        record = await setup.EnableAsync(record);
+
+        // Assert
+        Assert.Equal("winmm", better);
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("asi32", File.ReadAllText(Path.Combine(_gameDir, "winmm.dll")));
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.Equal("winmm", registry.Find(record.SteamAppId)!.Proxy);
+        Assert.Null(setup.BetterProxy(record, imports));
     }
 
     [Fact]
@@ -258,7 +290,7 @@ public sealed class GameSetupTests : IDisposable
         Assert.Equal("save", File.ReadAllText(Path.Combine(backup!, "Sega", "SONICHEROES", "SONICHEROES_00")));
         Assert.Empty(Steam.ListShortcuts(Account));
         Assert.False(Directory.Exists(Steam.PrefixDir(record.SteamAppId)));
-        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "winmm.dll")));
         Assert.Empty(registry.Games);
         Assert.True(File.Exists(_exe)); // game files untouched
     }
@@ -281,7 +313,7 @@ public sealed class GameSetupTests : IDisposable
         // Assert
         Assert.Equal("", Assert.Single(Steam.ListShortcuts(Account)).LaunchOptions);
         Assert.True(Steam.PrefixReady(existing.AppId));
-        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "winmm.dll")));
         Assert.False(File.Exists(Path.Combine(_gameDir, AsiDeployer.BootstrapperAsiName)));
     }
 
@@ -298,7 +330,7 @@ public sealed class GameSetupTests : IDisposable
         // Assert
         Assert.Equal(SetupStage.PrefixReady, record.Stage);
         Assert.Equal("", Steam.ListShortcuts(Account)[0].LaunchOptions);
-        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "winmm.dll")));
         Assert.True(Steam.PrefixReady(record.SteamAppId));
     }
 

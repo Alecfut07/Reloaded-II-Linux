@@ -102,7 +102,7 @@ public sealed class GameSetup
             if (FindCaseInsensitive(gameDir, required, directory: true) == null)
                 throw new SetupBlockedException($"The game folder has no \"{required}\" folder next to the exe. Is the install complete?");
 
-        var proxies = ProxySelector.Candidates(identity.Imports, identity.Pe.Architecture, profile?.PreferredProxy);
+        var proxies = ProxySelector.Candidates(identity.Imports, identity.Pe.Architecture, profile?.PreferredProxy, profile?.AvoidProxies);
         if (proxies.Count == 0)
             throw new SetupBlockedException($"{Path.GetFileName(identity.ExePath)} loads none of the DLLs Reloaded's ASI loader can use under Proton.");
 
@@ -371,7 +371,8 @@ public sealed class GameSetup
         if (dlls.Contains(proxy, StringComparer.OrdinalIgnoreCase))
         {
             imports ??= PeInfo.Read(record.ExePath).Imports;
-            proxy = ProxySelector.Candidates(imports, record.Architecture, _profiles.Find(record.AppId)?.PreferredProxy)
+            var profile = _profiles.Find(record.AppId);
+            proxy = ProxySelector.Candidates(imports, record.Architecture, profile?.PreferredProxy, profile?.AvoidProxies)
                 .FirstOrDefault(c => !dlls.Contains(c, StringComparer.OrdinalIgnoreCase))
                 ?? throw new SetupBlockedException(
                     $"{archive.FileName} replaces {record.Proxy}.dll, which Reloaded's loader uses for this game, and the game loads no other DLL the loader can use instead.");
@@ -448,6 +449,49 @@ public sealed class GameSetup
 
     private string GameFileBackupDir(GameRecord record) =>
         Path.Combine(_layout.DataRoot, "Backup", "GameFiles", record.SteamAppId.ToString());
+
+    /// <summary>
+    /// The proxy the loader should move to when it uses one the game's profile avoids (set up before the profile
+    /// knew better), or null when it's fine or nothing else fits. Names taken by installed game files are skipped.
+    /// </summary>
+    /// <param name="record">The game.</param>
+    /// <param name="imports">The exe's imported DLLs; read from the exe when null.</param>
+    public string? BetterProxy(GameRecord record, IReadOnlyList<string>? imports = null)
+    {
+        var profile = _profiles.Find(record.AppId);
+        if (profile == null || !profile.AvoidProxies.Contains(record.Proxy, StringComparer.OrdinalIgnoreCase))
+            return null;
+        try
+        {
+            imports ??= PeInfo.Read(record.ExePath).Imports;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidDataException)
+        {
+            return null;
+        }
+        var taken = record.GameFiles
+            .Where(f => !f.Contains('/') && Path.GetExtension(f).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(Path.GetFileNameWithoutExtension);
+        return ProxySelector.Candidates(imports, record.Architecture, profile.PreferredProxy)
+            .FirstOrDefault(c => !taken.Contains(c, StringComparer.OrdinalIgnoreCase) &&
+                                 !profile.AvoidProxies.Contains(c, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Moves the loader to <paramref name="proxy"/>: our DLL is taken out under its old name and deployed under the
+    /// new one. Launch options still name the old DLL until <see cref="EnableAsync"/> rewrites them.
+    /// </summary>
+    public GameRecord MoveLoader(GameRecord record, string proxy)
+    {
+        if (record.Stage >= SetupStage.LoaderInstalled)
+        {
+            AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
+            AsiDeployer.Deploy(record.ExePath, record.Architecture, proxy, _layout);
+        }
+        var updated = record with { Proxy = proxy };
+        _registry.Upsert(updated);
+        return updated;
+    }
 
     /// <summary>The launch options for a set-up game.</summary>
     public static string LaunchOptionsFor(GameRecord record)
