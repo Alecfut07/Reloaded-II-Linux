@@ -1,0 +1,51 @@
+# Sonic Heroes sound fix: community note draft
+
+A paste-ready note on fixing corrupted sound effects in Sonic Heroes under Proton. Post it on a Reloaded-II GitHub
+discussion, a comment on SH: Fixed Edition's GameBanana page, or r/SteamDeck. ProtonDB doesn't work for this: it only
+has pages for games sold on Steam, and Sonic Heroes never was.
+
+Fill in the two blanks under "Tested on" before posting.
+
+---
+
+**Sonic Heroes (PC) + Reloaded-II on Steam Deck / Proton: fix for corrupted sound effects**
+
+**Problem:** The game runs as a non-Steam shortcut through Proton, with mods through Reloaded-II and Ultimate ASI
+Loader. The sound effects come out corrupted, while the plain game without the loader sounds fine. It happens even
+with every mod disabled, so no mod is causing it.
+
+**Cause:** any `dsound.dll` in the game folder:
+
+- **Ultimate ASI Loader installed as `dsound.dll`** (with `WINEDLLOVERRIDES="dsound=n,b"`) corrupts the sound effects.
+- **IndirectSound (`dsound.dll` + `dsound.ini`)**, the usual sound fix for Windows 10/11, also corrupts them under
+  Proton. Wine's built-in DirectSound already handles what IndirectSound is meant to fix, so it isn't needed on Linux.
+
+**Fix:**
+
+1. Deploy Ultimate ASI Loader as **`winmm.dll`** instead (Heroes imports winmm). It's the same file, just renamed.
+2. Remove any `dsound.dll` from the game folder.
+3. Set the launch options to:
+
+   ```
+   WINEDLLOVERRIDES="winmm=n,b" %command%
+   ```
+
+**Result:** Clean sound effects and music, with the full mod set enabled (SH: Fixed Edition, Graphics Essentials with
+3D Sound on, Widescreen Revamp, etc.).
+
+**Tested on:** Steam Deck (SteamOS), Proton ___, Reloaded-II ___.
+
+---
+
+## How it was found (Steam Deck tests, December 2026)
+
+| Game folder | Sound effects |
+|---|---|
+| Plain game (sh-pc-installer only) | Clean |
+| Loader as `dsound.dll`, every mod off | Corrupted |
+| Loader as `winmm.dll` + IndirectSound `dsound.dll`, with or without Reloaded starting | Corrupted |
+| Neither DLL | Clean |
+| Loader as `winmm.dll` only, Reloaded off / every mod off / every mod on | Clean |
+
+Reloaded-II Linux now sets this up for Heroes: its game profile (`tsonic_win.exe.json`) prefers `winmm`, avoids
+`dsound` (Repair moves older setups), and warns before installing IndirectSound's `dsound.dll`.
