@@ -378,7 +378,7 @@ public sealed class ScreenTests : IDisposable
         Assert.DoesNotContain("replaced", firstFiles);
         Assert.Equal("DSOAL+HRTF/Win32", page.VariantName);
         Assert.Contains("alsoft.ini  (replaced: Reloaded-II Linux's OpenAL settings", page.GameFilesText);
-        Assert.Contains("experimental under Proton", page.GameFilesWarning);
+        Assert.Contains("works with Sonic Heroes under Proton", page.GameFilesWarning);
         Show(page, "9-archive-dsoal");
         page.Dispose();
     }
