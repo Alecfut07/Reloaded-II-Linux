@@ -34,6 +34,12 @@ public sealed record GameProfile
     /// <summary>Warnings shown before copying a file into the game folder (e.g. a DLL that breaks the game under Proton).</summary>
     public List<GameFileWarning> GameFileWarnings { get; init; } = [];
 
+    /// <summary>
+    /// Files written instead of (or besides) an archive's own when its game files are installed, e.g. an
+    /// <c>alsoft.ini</c> tuned for this game when DSOAL is installed.
+    /// </summary>
+    public List<GameFileReplacement> GameFileReplacements { get; init; } = [];
+
     /// <summary>Files in the game folder that conflict with mod loading.</summary>
     public List<ConflictFile> ConflictFiles { get; init; } = [];
 
@@ -151,6 +157,14 @@ public sealed record ConflictFile(string Path, string Warning, ConflictAction Ac
 /// <param name="File">File name relative to the game folder, any case.</param>
 /// <param name="Warning">Text shown to the user.</param>
 public sealed record GameFileWarning(string File, string Warning);
+
+/// <summary>A file the profile supplies when an archive's game files are installed.</summary>
+/// <param name="WhenFile">Applies when the chosen variant holds this file (any case), e.g. <c>dsoal-aldrv.dll</c>.</param>
+/// <param name="Path">File written into the game folder, relative.</param>
+/// <param name="Resource">Embedded resource name under <c>Profiles/</c> holding the exact bytes.</param>
+/// <param name="VariantContains">Applies only when the variant's folder name contains this text (any case), e.g. <c>HRTF</c>.</param>
+/// <param name="Description">Shown before installing.</param>
+public sealed record GameFileReplacement(string WhenFile, string Path, string Resource, string? VariantContains = null, string? Description = null);
 
 /// <summary>Fix for a <see cref="ConflictFile"/>.</summary>
 public enum ConflictAction

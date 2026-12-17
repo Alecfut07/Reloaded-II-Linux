@@ -17,9 +17,17 @@
   "avoidProxiesReason": "Under Proton that corrupts Sonic Heroes' sound effects.",
 
   // IndirectSound (dsound.dll + dsound.ini) fixes Heroes' sound on Windows 10/11; under Proton, Wine's own
-  // DirectSound already does that, and IndirectSound corrupts the sound effects (Steam Deck test).
+  // DirectSound already does that, and IndirectSound corrupts the sound effects (Steam Deck test). Keyed on its
+  // dsound.ini, so other DirectSound replacements (DSOAL) don't get this warning.
   "gameFileWarnings": [
-    { "file": "dsound.dll", "warning": "Not needed on Linux: Proton already plays Sonic Heroes' sound correctly, and this DirectSound replacement (IndirectSound) corrupts its sound effects there. Install it only to test." }
+    { "file": "dsound.ini", "warning": "Not needed on Linux: Proton already plays Sonic Heroes' sound correctly, and this DirectSound replacement (IndirectSound) corrupts its sound effects there. Install it only to test." },
+    { "file": "dsoal-aldrv.dll", "warning": "DSOAL (DirectSound through OpenAL Soft) is experimental under Proton. If the sound effects break, press Remove from game folder on the game page." }
+  ],
+
+  // DSOAL's "+HRTF" variant ships a 3-line alsoft.ini; this one is tuned for Heroes on the Deck (see the file).
+  "gameFileReplacements": [
+    { "whenFile": "dsoal-aldrv.dll", "variantContains": "HRTF", "path": "alsoft.ini", "resource": "tsonic_win.exe/alsoft-hrtf.ini",
+      "description": "Reloaded-II Linux's OpenAL settings for Sonic Heroes (headphones, HRTF, 48 kHz)" }
   ],
 
   "conflictFiles": [

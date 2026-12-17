@@ -116,6 +116,15 @@ public sealed class ModManager(HostLayout layout)
         try
         {
             await new SharpCompressExtractor().ExtractPackageAsync(archivePath, temp, progress, token);
+            // Some releases zip a zip (DSOAL.zip holds DSOAL_r697.zip): open the inner one instead.
+            for (var depth = 0; depth < 3 && Directory.GetDirectories(temp).Length == 0 &&
+                                Directory.GetFiles(temp) is [var inner] && IsArchive(inner); depth++)
+            {
+                var unwrapped = temp + "-" + depth;
+                await new SharpCompressExtractor().ExtractPackageAsync(inner, unwrapped, null, token);
+                Directory.Delete(temp, recursive: true);
+                Directory.Move(unwrapped, temp);
+            }
             return new ModArchive(Path.GetFileName(archivePath), temp);
         }
         catch
@@ -125,6 +134,9 @@ public sealed class ModManager(HostLayout layout)
             throw;
         }
     }
+
+    private static bool IsArchive(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".7z" or ".rar";
 
     /// <summary>Moves the mods of a <see cref="ArchiveKind.Mods"/> archive into the Mods folder. Returns their ids.</summary>
     public async Task<List<string>> InstallMods(ModArchive archive, CancellationToken token = default)

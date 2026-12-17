@@ -155,6 +155,38 @@ public sealed class GameSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task DsoalHrtfGetsHeroesOwnOpenAlSettings()
+    {
+        // Arrange: Heroes set up (loader as winmm.dll), and DSOAL's +HRTF Win32 variant chosen
+        var setup = NewSetup(out var registry);
+        var release = ZipFixture.SyntheticRelease();
+        var loader = new LoaderRelease("test", "https://x.invalid/Release.zip", ZipFixture.Sha256(release));
+        var http = new FakeHttp().Serve(loader.Url, release);
+        var plan = setup.Prepare(Heroes(), "Sonic Heroes");
+        var record = await setup.AddToSteamAsync(plan, plan.CompatToolChoices[0]);
+        MakePrefix(record.SteamAppId);
+        FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
+        record = await setup.InstallLoaderAsync(record, http.Client(), loader);
+        record = await setup.EnableAsync(record);
+        var zip = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(zip, ZipFixture.Dsoal());
+        using var archive = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(zip);
+        archive.Variant = archive.Variants.Single(v => v.Name == "DSOAL+HRTF/Win32");
+
+        // Act
+        record = await setup.InstallGameFilesAsync(record, archive, ["KERNEL32.dll", "d3d8.dll", "DSOUND.dll", "WINMM.dll"]);
+
+        // Assert: the 32-bit DLLs, the profile's alsoft.ini instead of DSOAL's, loader untouched
+        Assert.Equal("winmm", record.Proxy);
+        Assert.Equal(0x014C, BitConverter.ToUInt16(File.ReadAllBytes(Path.Combine(_gameDir, "dsound.dll")), 0x44));
+        Assert.True(File.Exists(Path.Combine(_gameDir, "dsoal-aldrv.dll")));
+        Assert.Contains("frequency = 48000", File.ReadAllText(Path.Combine(_gameDir, "alsoft.ini")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "log.cmd")));
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b;dsoal-aldrv=n,b;dsound=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], registry.Find(record.SteamAppId)!.GameFiles);
+    }
+
+    [Fact]
     public async Task HeroesSetUpWithTheLoaderAsDsoundIsMovedToWinmmByRepair()
     {
         // Arrange: an older setup (loader as dsound.dll, which corrupts the sound effects under Proton)

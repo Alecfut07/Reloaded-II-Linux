@@ -356,6 +356,34 @@ public sealed class ScreenTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task DsoalOffersOnlyThe32BitVersionsForHeroes()
+    {
+        // Arrange
+        var nav = new Nav();
+        var vm = new GamePageViewModel(_services, nav, _heroes);
+        var zip = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(zip, ZipFixture.Dsoal());
+
+        // Act
+        await vm.InstallArchiveAsync(zip);
+        var page = Assert.IsType<ArchiveInstallViewModel>(nav.Page);
+        var first = page.VariantName;
+        var firstFiles = page.GameFilesText;
+        page.NextVariantCommand.Execute(null);
+
+        // Assert
+        Assert.True(page.HasVariantChoice);
+        Assert.Equal(["DSOAL/Win32", "DSOAL+HRTF/Win32"], page.Variants.Select(v => v.Name));
+        Assert.Equal("DSOAL/Win32", first);
+        Assert.DoesNotContain("replaced", firstFiles);
+        Assert.Equal("DSOAL+HRTF/Win32", page.VariantName);
+        Assert.Contains("alsoft.ini  (replaced: Reloaded-II Linux's OpenAL settings", page.GameFilesText);
+        Assert.Contains("experimental under Proton", page.GameFilesWarning);
+        Show(page, "9-archive-dsoal");
+        page.Dispose();
+    }
+
+    [AvaloniaFact]
     public async Task FourXGuiFollowsItsAuthorsInstructions()
     {
         // Arrange: Widescreen Revamp installed (Character Overhaul isn't), then the 4x GUI zip

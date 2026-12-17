@@ -21,7 +21,7 @@ public sealed class HeroesProfileTests : IDisposable
         Assert.NotNull(profile);
         Assert.Equal("winmm", profile.PreferredProxy);
         Assert.Equal(["dsound"], profile.AvoidProxies);
-        Assert.Equal("dsound.dll", Assert.Single(profile.GameFileWarnings).File);
+        Assert.Equal(["dsound.ini", "dsoal-aldrv.dll"], profile.GameFileWarnings.Select(w => w.File));
         Assert.Equal(["Sega/SONICHEROES"], profile.SaveDirs);
         Assert.Equal(["dvdroot"], profile.RequiredRelativeDirs);
         Assert.Equal(ConflictAction.Disable, Assert.Single(profile.ConflictFiles).Action);

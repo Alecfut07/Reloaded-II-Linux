@@ -1,3 +1,4 @@
+using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Install;
 using Reloaded.Linux.Core.Mods;
 using Reloaded.Linux.Tests.Install;
@@ -242,6 +243,25 @@ public sealed class ModManagerTests : IDisposable
         Assert.Equal(ArchiveKind.AddonFiles, addon.Kind);
         Assert.Equal(["00a_main", "00b_addon"], addon.Parts.Select(p => p.Name));
         Assert.Null(junk.Kind);
+    }
+
+    [Fact]
+    public async Task ZipInsideAZipWithVariantFoldersOffersEachVariant()
+    {
+        // Arrange
+        var path = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(path, ZipFixture.Dsoal());
+
+        // Act
+        using var dsoal = await _mods.OpenArchiveAsync(path);
+
+        // Assert: four sets beside the docs, parent folder's first; helper scripts and readmes stay behind
+        Assert.Equal(ArchiveKind.GameFiles, dsoal.Kind);
+        Assert.Equal(["DSOAL/Win32", "DSOAL/Win64", "DSOAL+HRTF/Win32", "DSOAL+HRTF/Win64"], dsoal.Variants.Select(v => v.Name));
+        Assert.Equal([PeArchitecture.X86, PeArchitecture.X64, PeArchitecture.X86, PeArchitecture.X64], dsoal.Variants.Select(v => v.Architecture));
+        Assert.Equal("DSOAL/Win32", dsoal.Variant!.Name);
+        Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], dsoal.GameFiles);
+        Assert.Equal("DSOAL.zip", dsoal.FileName);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Reloaded.Linux.Core.Games;
 using Reloaded.Mod.Loader.IO;
 using Reloaded.Mod.Loader.IO.Config;
 using Reloaded.Mod.Loader.IO.Structs;
@@ -30,12 +31,30 @@ public enum ArchiveKind
 public sealed record AddonPart(string Name, string Path, IReadOnlyList<string> Files);
 
 /// <summary>
+/// One set of files for the game folder. Archives like DSOAL ship several (<c>DSOAL/Win32</c>, <c>DSOAL/Win64</c>,
+/// <c>DSOAL+HRTF/Win32</c>, …); exactly one is installed.
+/// </summary>
+/// <param name="Name">Its folder in the archive (relative, <c>/</c>-separated); empty for the archive's root.</param>
+/// <param name="Root">Extracted folder <paramref name="Files"/> are relative to.</param>
+/// <param name="Files">Files to copy, relative, <c>/</c>-separated.</param>
+/// <param name="Architecture">Of its DLLs; <see cref="PeArchitecture.Other"/> when unknown or mixed.</param>
+public sealed record GameFileVariant(string Name, string Root, IReadOnlyList<string> Files, PeArchitecture Architecture)
+{
+    /// <summary>Whether it fits a game of <paramref name="game"/>'s architecture (unknown fits any).</summary>
+    public bool Fits(PeArchitecture game) => Architecture == PeArchitecture.Other || Architecture == game;
+}
+
+/// <summary>
 /// An archive extracted to a temporary folder and classified. Dispose it to delete the folder. Built by
 /// <see cref="ModManager.OpenArchiveAsync"/>; installed with <see cref="ModManager.InstallMods"/>,
 /// <see cref="ModManager.InstallAddon"/> or <c>GameSetup.InstallGameFilesAsync</c>.
 /// </summary>
 public sealed class ModArchive : IDisposable
 {
+    /// <summary>File types copied from a variant folder; helpers like DSOAL's <c>log.cmd</c> and readmes stay behind.</summary>
+    private static readonly HashSet<string> VariantFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".dll", ".asi", ".ini", ".cfg", ".toml", ".json" };
+
     /// <summary>File types that may go into a game folder. Anything else makes an archive "unknown".</summary>
     private static readonly HashSet<string> GameFileExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".dll", ".asi", ".ini", ".txt", ".cfg", ".toml", ".json", ".md", ".log" };
@@ -46,9 +65,9 @@ public sealed class ModArchive : IDisposable
         Root = root;
         NormaliseModConfigNames(root);
         ModConfigs = ConfigReader<ModConfig>.ReadConfigurations(root, ModConfig.ConfigFileName, default, int.MaxValue, 0);
-        Kind = Classify(out var parts, out var gameFiles);
+        Kind = Classify(out var parts, out var variants);
         Parts = parts;
-        GameFiles = gameFiles;
+        Variants = variants;
     }
 
     /// <summary>The archive's file name, for messages.</summary>
@@ -66,14 +85,20 @@ public sealed class ModArchive : IDisposable
     /// <summary>Folders to merge into a mod (for <see cref="ArchiveKind.AddonFiles"/>), in name order.</summary>
     public IReadOnlyList<AddonPart> Parts { get; }
 
-    /// <summary>
-    /// Files for the game folder (for <see cref="ArchiveKind.GameFiles"/>): relative to <see cref="GameFilesRoot"/>,
-    /// with <c>/</c> separators.
-    /// </summary>
-    public IReadOnlyList<string> GameFiles { get; }
+    /// <summary>The sets of game-folder files it offers (for <see cref="ArchiveKind.GameFiles"/>), parent folders first.</summary>
+    public IReadOnlyList<GameFileVariant> Variants { get; }
 
-    /// <summary>Where <see cref="GameFiles"/> are relative to (the root, or its single top folder).</summary>
-    public string GameFilesRoot { get; private set; } = "";
+    /// <summary>The variant <see cref="GameFiles"/> come from; the first by default.</summary>
+    public GameFileVariant? Variant { get; set; }
+
+    /// <summary>
+    /// Files for the game folder (for <see cref="ArchiveKind.GameFiles"/>) from <see cref="Variant"/>: relative to
+    /// <see cref="GameFilesRoot"/>, with <c>/</c> separators.
+    /// </summary>
+    public IReadOnlyList<string> GameFiles => Variant?.Files ?? [];
+
+    /// <summary>Where <see cref="GameFiles"/> are relative to.</summary>
+    public string GameFilesRoot => Variant?.Root ?? "";
 
     /// <inheritdoc />
     public void Dispose()
@@ -100,10 +125,10 @@ public sealed class ModArchive : IDisposable
         }
     }
 
-    private ArchiveKind? Classify(out IReadOnlyList<AddonPart> parts, out IReadOnlyList<string> gameFiles)
+    private ArchiveKind? Classify(out IReadOnlyList<AddonPart> parts, out IReadOnlyList<GameFileVariant> variants)
     {
         parts = [];
-        gameFiles = [];
+        variants = [];
         if (ModConfigs.Count > 0)
             return ArchiveKind.Mods;
 
@@ -114,11 +139,33 @@ public sealed class ModArchive : IDisposable
             filesRoot = topDirs[0];
 
         var all = Directory.EnumerateFiles(filesRoot, "*", SearchOption.AllDirectories).ToList();
-        if (all.Count > 0 && all.All(f => GameFileExtensions.Contains(System.IO.Path.GetExtension(f)))
+        // The same DLL in several folders (Win32/dsound.dll, Win64/dsound.dll) means alternatives, not one set.
+        var repeated = all.Where(IsLoadable).GroupBy(f => System.IO.Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1);
+        if (all.Count > 0 && !repeated && all.All(f => GameFileExtensions.Contains(System.IO.Path.GetExtension(f)))
                           && all.Any(f => System.IO.Path.GetExtension(f) is var e && (e.Equals(".dll", StringComparison.OrdinalIgnoreCase) || e.Equals(".asi", StringComparison.OrdinalIgnoreCase))))
         {
-            GameFilesRoot = filesRoot;
-            gameFiles = all.Select(f => Relative(filesRoot, f)).Order(StringComparer.Ordinal).ToList();
+            var files = all.Select(f => Relative(filesRoot, f)).Order(StringComparer.Ordinal).ToList();
+            variants = [new GameFileVariant(Relative(Root, filesRoot) is "." ? "" : Relative(Root, filesRoot), filesRoot, files,
+                ArchitectureOf(filesRoot, files))];
+            Variant = variants[0];
+            return ArchiveKind.GameFiles;
+        }
+
+        // Several sets (DSOAL: DSOAL/Win32, DSOAL/Win64, DSOAL+HRTF/Win32, …, beside Documentation/): every folder
+        // without subfolders that holds a DLL or ASI is one.
+        variants = Directory.EnumerateDirectories(Root, "*", SearchOption.AllDirectories)
+            .Where(d => Directory.GetDirectories(d).Length == 0)
+            .Select(d => (Dir: d, Files: Directory.GetFiles(d)
+                .Where(f => VariantFileExtensions.Contains(System.IO.Path.GetExtension(f)))
+                .Select(System.IO.Path.GetFileName).Order(StringComparer.Ordinal).ToList()))
+            .Where(v => v.Files.Any(f => IsLoadable(f!)))
+            .Select(v => new GameFileVariant(Relative(Root, v.Dir), v.Dir, v.Files!, ArchitectureOf(v.Dir, v.Files!)))
+            // "DSOAL/Win32" before "DSOAL+HRTF/Win32": a folder's own variants before its siblings'.
+            .OrderBy(v => v.Name.Replace('/', '\0'), StringComparer.Ordinal)
+            .ToList();
+        if (variants.Count > 0)
+        {
+            Variant = variants[0];
             return ArchiveKind.GameFiles;
         }
 
@@ -135,6 +182,28 @@ public sealed class ModArchive : IDisposable
                 return ArchiveKind.AddonFiles;
         }
         return null;
+    }
+
+    private static bool IsLoadable(string file) =>
+        System.IO.Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase) ||
+        System.IO.Path.GetExtension(file).Equals(".asi", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The architecture all its DLLs/ASIs share, else <see cref="PeArchitecture.Other"/>.</summary>
+    private static PeArchitecture ArchitectureOf(string root, IEnumerable<string> files)
+    {
+        var found = new HashSet<PeArchitecture>();
+        foreach (var file in files.Where(IsLoadable))
+        {
+            try
+            {
+                found.Add(PeInfo.Read(System.IO.Path.Combine(root, file)).Architecture);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or BadImageFormatException or ArgumentException)
+            {
+                found.Add(PeArchitecture.Other);
+            }
+        }
+        return found.Count == 1 ? found.First() : PeArchitecture.Other;
     }
 
     internal static string Relative(string root, string path) => System.IO.Path.GetRelativePath(root, path).Replace('\\', '/');

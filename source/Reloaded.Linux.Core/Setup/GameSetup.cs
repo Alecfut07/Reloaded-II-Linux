@@ -385,7 +385,9 @@ public sealed class GameSetup
 
         var backupDir = GameFileBackupDir(record);
         var installed = new List<string>(record.GameFiles);
-        foreach (var file in archive.GameFiles)
+        var replacements = ReplacementsFor(_profiles.Find(record.AppId), archive)
+            .ToDictionary(r => r.Path, r => r.Resource, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in archive.GameFiles.Concat(replacements.Keys.Where(k => !archive.GameFiles.Contains(k, StringComparer.OrdinalIgnoreCase))))
         {
             var target = FindCaseInsensitive(gameDir, file, directory: false) ?? Path.Combine(gameDir, file);
             if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(gameDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
@@ -399,7 +401,10 @@ public sealed class GameSetup
                 File.Copy(target, backup, overwrite: false);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(Path.Combine(archive.GameFilesRoot, file), target, overwrite: true);
+            if (replacements.TryGetValue(file, out var resource))
+                File.WriteAllBytes(target, _profiles.ReadResource(resource));
+            else
+                File.Copy(Path.Combine(archive.GameFilesRoot, file), target, overwrite: true);
             if (!ours)
                 installed.Add(file);
         }
@@ -416,6 +421,13 @@ public sealed class GameSetup
 
         return updated.Stage == SetupStage.Enabled ? await EnableAsync(updated, token) : updated;
     }
+
+    /// <summary>The profile's files that replace or join the archive's chosen variant (see <see cref="GameFileReplacement"/>).</summary>
+    public static List<GameFileReplacement> ReplacementsFor(GameProfile? profile, ModArchive archive) =>
+        (profile?.GameFileReplacements ?? [])
+            .Where(r => archive.GameFiles.Contains(r.WhenFile, StringComparer.OrdinalIgnoreCase) &&
+                        (r.VariantContains == null || (archive.Variant?.Name ?? "").Contains(r.VariantContains, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
 
     /// <summary>
     /// Deletes the files <see cref="InstallGameFilesAsync"/> copied, restores what they replaced, and drops their DLL

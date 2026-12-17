@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reloaded.Linux.Core.Games;
 using Reloaded.Linux.Core.Mods;
 using Reloaded.Linux.Core.Profiles;
 using Reloaded.Linux.Core.State;
@@ -107,6 +108,15 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
         _record = record;
         _archive = archive;
 
+        if (archive.Kind == ArchiveKind.GameFiles)
+        {
+            // Only the variants this game can load (DSOAL ships Win32 and Win64).
+            Variants = archive.Variants.Where(v => v.Fits(record.Architecture)).ToList();
+            archive.Variant = Variants.FirstOrDefault();
+            if (archive.Variant == null)
+                Error = $"None of the DLLs in {archive.FileName} are for this game ({record.Architecture}).";
+        }
+
         if (archive.Kind == ArchiveKind.AddonFiles)
         {
             var mods = services.Mods.ForGame(record.AppId);
@@ -155,7 +165,39 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
             : "This isn't a Reloaded mod. It holds folders of files to copy into a mod you have installed (later folders replace " +
               "earlier ones' files). Pick the folders and the mod each goes into. Remove add-ons on that mod undoes it.";
 
-    public string GameFilesText => string.Join("\n", _archive.GameFiles);
+    /// <summary>The archive's sets of game files this game can load; one is installed.</summary>
+    public IReadOnlyList<GameFileVariant> Variants { get; } = [];
+    public bool HasVariantChoice => Variants.Count > 1;
+    public string VariantName => _archive.Variant?.Name is { Length: > 0 } name ? name : _archive.FileName;
+
+    [RelayCommand]
+    private void PreviousVariant() => StepVariant(-1);
+
+    [RelayCommand]
+    private void NextVariant() => StepVariant(1);
+
+    private void StepVariant(int step)
+    {
+        if (Variants.Count < 2)
+            return;
+        var index = Variants.ToList().IndexOf(_archive.Variant!);
+        _archive.Variant = Variants[(index + step + Variants.Count) % Variants.Count];
+        OnPropertyChanged(nameof(VariantName));
+        OnPropertyChanged(nameof(GameFilesText));
+        OnPropertyChanged(nameof(GameFilesWarning));
+        OnPropertyChanged(nameof(HasGameFilesWarning));
+        OnPropertyChanged(nameof(GameFilesNote));
+    }
+
+    public string GameFilesText => string.Join("\n", _archive.GameFiles.Select(f =>
+        Replacements.FirstOrDefault(r => r.Path.Equals(f, StringComparison.OrdinalIgnoreCase)) is { } r
+            ? $"{f}  (replaced: {r.Description ?? "this game's version"})"
+            : f).Concat(Replacements
+        .Where(r => !_archive.GameFiles.Contains(r.Path, StringComparer.OrdinalIgnoreCase))
+        .Select(r => $"{r.Path}  (added: {r.Description ?? "this game's version"})")));
+
+    private List<GameFileReplacement> Replacements =>
+        Core.Setup.GameSetup.ReplacementsFor(_services.Profiles.Find(_record.AppId), _archive);
 
     /// <summary>The game profile's warnings about these files (e.g. one that breaks the game under Proton).</summary>
     public string? GameFilesWarning => IsGameFiles && _services.Profiles.Find(_record.AppId) is { } profile
@@ -190,6 +232,8 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
             string status;
             if (IsGameFiles)
             {
+                if (_archive.Variant == null)
+                    return;
                 var setup = _services.Setup ?? throw new InvalidOperationException("Steam wasn't found.");
                 var updated = await setup.InstallGameFilesAsync(_record, _archive);
                 status = updated.Proxy != _record.Proxy

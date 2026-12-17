@@ -17,6 +17,12 @@
     <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
       <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" />
       <StackPanel IsVisible="{Binding IsGameFiles}" Spacing="10">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" IsVisible="{Binding HasVariantChoice}">
+          <TextBlock Text="Version" Classes="subtle" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="‹" MinWidth="48" Padding="8" Command="{Binding PreviousVariantCommand}" />
+          <TextBlock Grid.Column="2" Text="{Binding VariantName}" FontWeight="SemiBold" VerticalAlignment="Center" TextAlignment="Center" />
+          <Button Grid.Column="3" Content="›" MinWidth="48" Padding="8" Command="{Binding NextVariantCommand}" />
+        </Grid>
         <Border Background="#1F232B" CornerRadius="10" Padding="16,10">
           <TextBlock Text="{Binding GameFilesText}" FontFamily="monospace" />
         </Border>
