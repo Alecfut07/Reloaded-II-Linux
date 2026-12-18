@@ -374,13 +374,52 @@ public sealed class ScreenTests : IDisposable
         // Assert
         Assert.True(page.HasVariantChoice);
         Assert.Equal(["DSOAL/Win32", "DSOAL+HRTF/Win32"], page.Variants.Select(v => v.Name));
-        Assert.Equal("DSOAL/Win32", first);
+        Assert.Equal("Speakers  (DSOAL/Win32)", first);
         Assert.DoesNotContain("replaced", firstFiles);
-        Assert.Equal("DSOAL+HRTF/Win32", page.VariantName);
+        Assert.Equal("Headphones (HRTF)  (DSOAL+HRTF/Win32)", page.VariantName);
         Assert.Contains("alsoft.ini  (replaced: Reloaded-II Linux's OpenAL settings", page.GameFilesText);
         Assert.Contains("works with Sonic Heroes under Proton", page.GameFilesWarning);
         Show(page, "9-archive-dsoal");
         page.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task GamePageSwitchesDsoalBetweenHeadphonesAndSpeakers()
+    {
+        // Arrange: DSOAL for headphones in the game folder, both variants kept by the app
+        var gameDir = Path.Combine(_tmp, "Games", "Sonic Heroes");
+        string[] files = ["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"];
+        foreach (var file in files)
+            File.WriteAllText(Path.Combine(gameDir, file).CreateParent(), file == "alsoft.ini" ? "stereo-encoding = hrtf" : "dll");
+        var store = Path.Combine(_services.Layout.DataRoot, "GameFiles", _heroes.SteamAppId.ToString(), "abc");
+        foreach (var file in files)
+            File.WriteAllText(Path.Combine(store, "0", file).CreateParent(), file == "alsoft.ini" ? "# all commented" : "dll");
+        var record = _heroes with
+        {
+            ExePath = Path.Combine(gameDir, "Tsonic_win.exe"), Proxy = "winmm",
+            GameFiles = [.. files], DllOverrides = ["dsoal-aldrv", "dsound"],
+            GameFileSets = [new GameFileSet
+            {
+                Id = "abc", Archive = "DSOAL.zip", Variant = "DSOAL+HRTF/Win32", Variants = ["DSOAL/Win32", "DSOAL+HRTF/Win32"],
+                Files = [.. files], Dlls = ["dsoal-aldrv", "dsound"],
+            }],
+        };
+        _services.Registry.Upsert(record);
+        var vm = new GamePageViewModel(_services, new Nav(), record);
+        var row = Assert.Single(vm.VariantSwitches);
+        Assert.Equal("DSOAL sound output", row.Title);
+        Assert.Equal(["Speakers", "✓ Headphones (HRTF)"], row.Options.Select(o => o.Text));
+        Show(vm, "10-game-dsoal-switch");
+
+        // Act
+        await row.Options[0].SelectCommand.ExecuteAsync(null);
+
+        // Assert
+        Assert.Null(vm.Error);
+        Assert.Equal(["✓ Speakers", "Headphones (HRTF)"], row.Options.Select(o => o.Text));
+        Assert.Equal("# all commented", File.ReadAllText(Path.Combine(gameDir, "alsoft.ini")));
+        Assert.Equal("DSOAL/Win32", _services.Registry.Find(record.SteamAppId)!.GameFileSets.Single().Variant);
+        Assert.Contains("Speakers", vm.Status);
     }
 
     [AvaloniaFact]

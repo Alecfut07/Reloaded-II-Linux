@@ -186,6 +186,124 @@ public sealed class GameSetupTests : IDisposable
         Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], registry.Find(record.SteamAppId)!.GameFiles);
     }
 
+    /// <summary>Heroes set up with mods enabled, the loader as winmm.dll.</summary>
+    private async Task<GameRecord> EnabledHeroesAsync(GameSetup setup)
+    {
+        var release = ZipFixture.SyntheticRelease();
+        var loader = new LoaderRelease("test", "https://x.invalid/Release.zip", ZipFixture.Sha256(release));
+        var http = new FakeHttp().Serve(loader.Url, release);
+        var plan = setup.Prepare(Heroes(), "Sonic Heroes");
+        var record = await setup.AddToSteamAsync(plan, plan.CompatToolChoices[0]);
+        MakePrefix(record.SteamAppId);
+        FakeDotNet(Path.Combine(Steam.PrefixDir(record.SteamAppId), "pfx"));
+        record = await setup.InstallLoaderAsync(record, http.Client(), loader);
+        return await setup.EnableAsync(record);
+    }
+
+    private static readonly string[] HeroesImports = ["KERNEL32.dll", "d3d8.dll", "DSOUND.dll", "WINMM.dll"];
+
+    [Fact]
+    public async Task DsoalSwitchesBetweenSpeakersAndHeadphonesWithoutTheArchive()
+    {
+        // Arrange: DSOAL installed for headphones, its archive gone
+        var setup = NewSetup(out var registry);
+        var record = await EnabledHeroesAsync(setup);
+        var zip = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(zip, ZipFixture.Dsoal());
+        using (var archive = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(zip))
+        {
+            archive.Variant = archive.Variants.Single(v => v.Name == "DSOAL+HRTF/Win32");
+            record = await setup.InstallGameFilesAsync(record, archive, HeroesImports);
+        }
+        var set = Assert.Single(record.GameFileSets);
+        Assert.Equal(["DSOAL/Win32", "DSOAL+HRTF/Win32"], set.Variants); // only the 32-bit ones fit Heroes
+        var options = Steam.ListShortcuts(Account)[0].LaunchOptions;
+        var closes = _control.Closes;
+
+        // Act: speakers
+        record = await setup.SwitchGameFileVariantAsync(record, set.Id, "DSOAL/Win32");
+
+        // Assert: DSOAL's own alsoft.ini, same DLLs, so the launch options stay and Steam isn't restarted
+        Assert.Equal("# all commented", File.ReadAllText(Path.Combine(_gameDir, "alsoft.ini")));
+        Assert.Equal("DSOAL/Win32", registry.Find(record.SteamAppId)!.GameFileSets.Single().Variant);
+        Assert.Equal(options, Steam.ListShortcuts(Account)[0].LaunchOptions);
+        Assert.Equal(closes, _control.Closes);
+        Assert.False(File.Exists(Path.Combine(_gameDir, "alsoft.ini.rl-partial")));
+
+        // Act 2: back to headphones
+        record = await setup.SwitchGameFileVariantAsync(record, set.Id, "DSOAL+HRTF/Win32");
+
+        // Assert 2: Heroes' own HRTF settings again
+        Assert.Contains("stereo-encoding = hrtf", File.ReadAllText(Path.Combine(_gameDir, "alsoft.ini")));
+        Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], record.GameFiles);
+
+        // Act 3: remove
+        record = await setup.RemoveGameFilesAsync(record);
+
+        // Assert 3: nothing left, in the game folder or the app's copy
+        Assert.False(File.Exists(Path.Combine(_gameDir, "alsoft.ini")));
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Empty(record.GameFileSets);
+        Assert.False(Directory.Exists(Path.Combine(_layout.DataRoot, "GameFiles", record.SteamAppId.ToString())));
+    }
+
+    [Fact]
+    public async Task DsoalAfterIndirectSoundLeavesNoneOfItsFilesBehind()
+    {
+        // Arrange: the user's own dsound.ini, then IndirectSound over it
+        var setup = NewSetup(out var registry);
+        var record = await EnabledHeroesAsync(setup);
+        File.WriteAllText(Path.Combine(_gameDir, "dsound.ini"), "the user's own ini");
+        var indirect = Path.Combine(_tmp, "dsound.7z");
+        File.WriteAllBytes(indirect, ZipFixture.Make(("dsound.dll", "indirectsound"), ("dsound.ini", "hardwareBufferCount = 128")));
+        using (var archive = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(indirect))
+            record = await setup.InstallGameFilesAsync(record, archive, HeroesImports);
+        var zip = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(zip, ZipFixture.Dsoal());
+        using var dsoal = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(zip);
+        Assert.Equal("dsound.7z", Assert.Single(GameSetup.ReplacedBy(record, dsoal.GameFiles)).Archive);
+
+        // Act
+        record = await setup.InstallGameFilesAsync(record, dsoal, HeroesImports);
+
+        // Assert: IndirectSound's ini gone and the user's back; DSOAL alone in the record
+        Assert.Equal("the user's own ini", File.ReadAllText(Path.Combine(_gameDir, "dsound.ini")));
+        Assert.NotEqual("indirectsound", File.ReadAllText(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("DSOAL.zip", Assert.Single(record.GameFileSets).Archive);
+        Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], record.GameFiles);
+        Assert.Equal("WINEDLLOVERRIDES=\"winmm=n,b;dsoal-aldrv=n,b;dsound=n,b\" %command%", Steam.ListShortcuts(Account)[0].LaunchOptions);
+
+        // Act 2: remove
+        await setup.RemoveGameFilesAsync(record);
+
+        // Assert 2: DSOAL's dsound.dll gone (Heroes had none), the user's ini untouched
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.dll")));
+        Assert.Equal("the user's own ini", File.ReadAllText(Path.Combine(_gameDir, "dsound.ini")));
+    }
+
+    [Fact]
+    public async Task GameFilesRecordedBeforeSetsAreReplacedAsOneSet()
+    {
+        // Arrange: IndirectSound recorded the old way (no sets)
+        var setup = NewSetup(out var registry);
+        var record = await EnabledHeroesAsync(setup);
+        File.WriteAllText(Path.Combine(_gameDir, "dsound.dll"), "indirectsound");
+        File.WriteAllText(Path.Combine(_gameDir, "dsound.ini"), "hardwareBufferCount = 128");
+        record = record with { GameFiles = ["dsound.dll", "dsound.ini"], DllOverrides = ["dsound"] };
+        registry.Upsert(record);
+        var zip = Path.Combine(_tmp, "DSOAL.zip");
+        File.WriteAllBytes(zip, ZipFixture.Dsoal());
+        using var dsoal = await new Core.Mods.ModManager(_layout).OpenArchiveAsync(zip);
+
+        // Act
+        record = await setup.InstallGameFilesAsync(record, dsoal, HeroesImports);
+
+        // Assert
+        Assert.False(File.Exists(Path.Combine(_gameDir, "dsound.ini")));
+        Assert.Equal(["alsoft.ini", "dsoal-aldrv.dll", "dsound.dll"], record.GameFiles);
+        Assert.Equal(["dsoal-aldrv", "dsound"], record.DllOverrides.Order());
+    }
+
     [Fact]
     public async Task HeroesSetUpWithTheLoaderAsDsoundIsMovedToWinmmByRepair()
     {

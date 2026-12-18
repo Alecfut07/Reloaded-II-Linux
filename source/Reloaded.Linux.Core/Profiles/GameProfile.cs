@@ -40,6 +40,16 @@ public sealed record GameProfile
     /// </summary>
     public List<GameFileReplacement> GameFileReplacements { get; init; } = [];
 
+    /// <summary>
+    /// Plain names for an archive's variants (DSOAL's "Speakers" and "Headphones (HRTF)"), shown where one is chosen
+    /// and on the game page, which switches between them.
+    /// </summary>
+    public List<GameFileVariantNames> GameFileVariants { get; init; } = [];
+
+    /// <summary>The <see cref="GameFileVariants"/> entry for an install holding <paramref name="files"/>, if any.</summary>
+    public GameFileVariantNames? VariantNamesFor(IEnumerable<string> files) =>
+        GameFileVariants.FirstOrDefault(n => files.Contains(n.WhenFile, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>Files in the game folder that conflict with mod loading.</summary>
     public List<ConflictFile> ConflictFiles { get; init; } = [];
 
@@ -165,6 +175,22 @@ public sealed record GameFileWarning(string File, string Warning);
 /// <param name="VariantContains">Applies only when the variant's folder name contains this text (any case), e.g. <c>HRTF</c>.</param>
 /// <param name="Description">Shown before installing.</param>
 public sealed record GameFileReplacement(string WhenFile, string Path, string Resource, string? VariantContains = null, string? Description = null);
+
+/// <summary>Names for the variants of archives holding <paramref name="WhenFile"/>.</summary>
+/// <param name="WhenFile">A file the variants hold (any case), e.g. <c>dsoal-aldrv.dll</c>.</param>
+/// <param name="Title">What choosing between them means, e.g. "DSOAL sound output".</param>
+/// <param name="Labels">Checked in order; the first that matches names the variant.</param>
+public sealed record GameFileVariantNames(string WhenFile, string Title, List<GameFileVariantLabel> Labels)
+{
+    /// <summary>The label for <paramref name="variant"/> (its folder name), or null when none matches.</summary>
+    public string? LabelFor(string variant) =>
+        Labels.FirstOrDefault(l => l.VariantContains == null || variant.Contains(l.VariantContains, StringComparison.OrdinalIgnoreCase))?.Label;
+}
+
+/// <summary>A variant's name.</summary>
+/// <param name="Label">Shown instead of the folder name, e.g. "Speakers".</param>
+/// <param name="VariantContains">Matches variants whose folder name contains this (any case); null matches any.</param>
+public sealed record GameFileVariantLabel(string Label, string? VariantContains = null);
 
 /// <summary>Fix for a <see cref="ConflictFile"/>.</summary>
 public enum ConflictAction

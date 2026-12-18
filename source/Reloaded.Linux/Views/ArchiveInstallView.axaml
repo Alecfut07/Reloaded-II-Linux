@@ -27,7 +27,9 @@
           <TextBlock Text="{Binding GameFilesText}" FontFamily="monospace" />
         </Border>
         <TextBlock Classes="warning" Text="{Binding GameFilesWarning}" TextWrapping="Wrap" IsVisible="{Binding HasGameFilesWarning}" />
+        <TextBlock Classes="subtle" Text="{Binding ReplacesNote}" TextWrapping="Wrap" IsVisible="{Binding HasReplacesNote}" />
         <TextBlock Classes="subtle" Text="{Binding GameFilesNote}" TextWrapping="Wrap" />
+        <TextBlock Classes="subtle" Text="{Binding SwitchNote}" TextWrapping="Wrap" IsVisible="{Binding HasVariantChoice}" />
       </StackPanel>
     </StackPanel>
 

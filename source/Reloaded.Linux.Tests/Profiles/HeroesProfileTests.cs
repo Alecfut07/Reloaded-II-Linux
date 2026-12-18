@@ -29,6 +29,20 @@ public sealed class HeroesProfileTests : IDisposable
     }
 
     [Fact]
+    public void DsoalVariantsAreNamedForSpeakersAndHeadphones()
+    {
+        // Act
+        var names = Heroes.VariantNamesFor(["alsoft.ini", "DSOAL-ALDRV.dll", "dsound.dll"]);
+
+        // Assert
+        Assert.NotNull(names);
+        Assert.Equal("DSOAL sound output", names.Title);
+        Assert.Equal("Speakers", names.LabelFor("DSOAL/Win32"));
+        Assert.Equal("Headphones (HRTF)", names.LabelFor("DSOAL+HRTF/Win32"));
+        Assert.Null(Heroes.VariantNamesFor(["dsound.dll", "dsound.ini"]));
+    }
+
+    [Fact]
     public void DefaultIniIsByteIdenticalToShPcInstaller()
     {
         // Arrange

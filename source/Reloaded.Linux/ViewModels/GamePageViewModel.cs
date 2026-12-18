@@ -104,6 +104,31 @@ public sealed partial class LibraryItem(GamePageViewModel owner, string id, stri
     private void Uninstall() => owner.Uninstall(Id, Name);
 }
 
+/// <summary>Game files installed with several variants (DSOAL for speakers or headphones), one button per variant.</summary>
+public sealed class GameFileSwitchItem(string title, IReadOnlyList<GameFileVariantOption> options)
+{
+    public string Title { get; } = title;
+    public IReadOnlyList<GameFileVariantOption> Options { get; } = options;
+}
+
+/// <summary>One variant's button; the installed one is marked.</summary>
+public sealed partial class GameFileVariantOption(GamePageViewModel owner, string setId, string variant, string label, bool isCurrent)
+    : ObservableObject
+{
+    public string SetId { get; } = setId;
+    public string Variant { get; } = variant;
+    public string Label { get; } = label;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Text))]
+    private bool _isCurrent = isCurrent;
+
+    public string Text => IsCurrent ? "✓ " + Label : Label;
+
+    [RelayCommand]
+    private Task Select() => owner.SwitchVariantAsync(this);
+}
+
 /// <summary>One game: its mods in load order, Play, Repair and removal.</summary>
 public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
 {
@@ -145,6 +170,10 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
     /// <summary>Files we put in the game folder (e.g. dsound.dll), for display.</summary>
     public string GameFilesText => string.Join(", ", _record.GameFiles);
     public bool HasGameFiles => _record.GameFiles.Count > 0;
+
+    /// <summary>Installed game files that come in several variants, switchable here.</summary>
+    public ObservableCollection<GameFileSwitchItem> VariantSwitches { get; } = [];
+    public bool HasVariantSwitches => VariantSwitches.Count > 0;
 
     /// <summary>Set when the loader uses a DLL name the game's profile avoids, and Repair can move it.</summary>
     public string? ProxyWarning => _services.Setup?.BetterProxy(_record) is { } better
@@ -204,7 +233,48 @@ public sealed partial class GamePageViewModel : ViewModelBase, IBackHandler
         OnPropertyChanged(nameof(HasMods));
         OnPropertyChanged(nameof(GameFilesText));
         OnPropertyChanged(nameof(HasGameFiles));
+        LoadVariantSwitches();
         RefreshRows();
+    }
+
+    private void LoadVariantSwitches()
+    {
+        VariantSwitches.Clear();
+        foreach (var set in _record.GameFileSets.Where(s => s.Id.Length > 0 && s.Variants.Count > 1))
+        {
+            var names = _profile?.VariantNamesFor(set.Files);
+            VariantSwitches.Add(new GameFileSwitchItem(names?.Title ?? set.Archive,
+                set.Variants.Select(v => new GameFileVariantOption(this, set.Id, v, names?.LabelFor(v) ?? v, v == set.Variant)).ToList()));
+        }
+        OnPropertyChanged(nameof(HasVariantSwitches));
+    }
+
+    /// <summary>Puts another variant of installed game files in place (e.g. DSOAL for headphones).</summary>
+    internal async Task SwitchVariantAsync(GameFileVariantOption option)
+    {
+        var setup = _services.Setup;
+        if (setup == null || Busy || option.IsCurrent)
+            return;
+        Error = null;
+        Busy = true;
+        try
+        {
+            _record = await setup.SwitchGameFileVariantAsync(_record, option.SetId, option.Variant);
+            // Marked in place: rebuilding the buttons would lose the controller's focus.
+            foreach (var other in VariantSwitches.SelectMany(s => s.Options).Where(o => o.SetId == option.SetId))
+                other.IsCurrent = other.Variant == option.Variant;
+            OnPropertyChanged(nameof(GameFilesText));
+            Status = $"Switched to {option.Label}. It takes effect the next time the game starts.";
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or InvalidDataException or UnauthorizedAccessException
+                                     or SetupBlockedException)
+        {
+            Error = e.Message;
+        }
+        finally
+        {
+            Busy = false;
+        }
     }
 
     /// <summary>Why an installed mod isn't in this game's list.</summary>

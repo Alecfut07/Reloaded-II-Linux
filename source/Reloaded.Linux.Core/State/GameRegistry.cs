@@ -67,6 +67,40 @@ public sealed record GameRecord
 
     /// <summary>DLLs among <see cref="GameFiles"/> that Wine must load from the game folder (<c>name=n,b</c>).</summary>
     public List<string> DllOverrides { get; init; } = [];
+
+    /// <summary>
+    /// What each install of game files put there; <see cref="GameFiles"/> and <see cref="DllOverrides"/> are their
+    /// union. Empty in records written before sets were kept (then <see cref="GameFiles"/> is one unnamed set).
+    /// </summary>
+    public List<GameFileSet> GameFileSets { get; init; } = [];
+}
+
+/// <summary>
+/// The files one archive put into the game folder. Installing another archive that shares a file with it (DSOAL after
+/// IndirectSound, or another DSOAL variant) replaces the whole set, so none of its other files stay behind.
+/// </summary>
+public sealed record GameFileSet
+{
+    /// <summary>Names its folder of kept variants; empty for a set from before sets were kept.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>The archive's file name, for display.</summary>
+    public required string Archive { get; init; }
+
+    /// <summary>The installed variant's folder in the archive (e.g. <c>DSOAL+HRTF/Win32</c>); empty for the archive's root.</summary>
+    public string Variant { get; init; } = "";
+
+    /// <summary>
+    /// Every variant the game can load, in the archive's order, when there was more than one. Their files are kept
+    /// in the app's data folder, so the game page can switch between them without the archive.
+    /// </summary>
+    public List<string> Variants { get; init; } = [];
+
+    /// <summary>Files in the game folder, relative to the exe's folder.</summary>
+    public List<string> Files { get; init; } = [];
+
+    /// <summary>DLLs among <see cref="Files"/> that Wine must load from the game folder.</summary>
+    public List<string> Dlls { get; init; } = [];
 }
 
 /// <summary>The app's <c>state.json</c>: every game it manages. Written atomically after each setup stage.</summary>

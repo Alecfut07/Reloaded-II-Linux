@@ -32,6 +32,13 @@
       "description": "Reloaded-II Linux's OpenAL settings for Sonic Heroes (headphones, HRTF, 48 kHz)" }
   ],
 
+  // Both DSOAL variants were tested on the Deck: the plain one on its speakers, +HRTF on wired headphones (clear
+  // front/behind and left/right; odd on the speakers). The game page switches between them.
+  "gameFileVariants": [
+    { "whenFile": "dsoal-aldrv.dll", "title": "DSOAL sound output",
+      "labels": [ { "variantContains": "HRTF", "label": "Headphones (HRTF)" }, { "label": "Speakers" } ] }
+  ],
+
   "conflictFiles": [
     {
       "path": "scripts/SonicHeroes.WidescreenFix.asi",

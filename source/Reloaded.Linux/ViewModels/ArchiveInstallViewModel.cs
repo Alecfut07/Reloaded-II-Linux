@@ -168,7 +168,11 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
     /// <summary>The archive's sets of game files this game can load; one is installed.</summary>
     public IReadOnlyList<GameFileVariant> Variants { get; } = [];
     public bool HasVariantChoice => Variants.Count > 1;
-    public string VariantName => _archive.Variant?.Name is { Length: > 0 } name ? name : _archive.FileName;
+    public string VariantName => _archive.Variant?.Name is not { Length: > 0 } name
+        ? _archive.FileName
+        : _services.Profiles.Find(_record.AppId)?.VariantNamesFor(_archive.GameFiles)?.LabelFor(name) is { } label
+            ? $"{label}  ({name})"
+            : name;
 
     [RelayCommand]
     private void PreviousVariant() => StepVariant(-1);
@@ -187,6 +191,8 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
         OnPropertyChanged(nameof(GameFilesWarning));
         OnPropertyChanged(nameof(HasGameFilesWarning));
         OnPropertyChanged(nameof(GameFilesNote));
+        OnPropertyChanged(nameof(ReplacesNote));
+        OnPropertyChanged(nameof(HasReplacesNote));
     }
 
     public string GameFilesText => string.Join("\n", _archive.GameFiles.Select(f =>
@@ -211,7 +217,37 @@ public sealed partial class ArchiveInstallViewModel : ViewModelBase, IBackHandle
         _archive.GameFiles.Any(f => Path.GetFileNameWithoutExtension(f).Equals(_record.Proxy, StringComparison.OrdinalIgnoreCase) && f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             ? $"{_record.Proxy}.dll is also the name Reloaded's loader uses for this game, so the loader will move to another DLL name the game loads. " +
               "Steam restarts to update the launch options."
-            : "Steam restarts to update the launch options, so Proton loads these DLLs.";
+            : OverridesUnchanged
+                ? "Proton already loads these DLLs from the game folder, so the launch options stay as they are."
+                : "Steam restarts to update the launch options, so Proton loads these DLLs.";
+
+    /// <summary>The DLLs Wine loads from the game folder would be the same after installing.</summary>
+    private bool OverridesUnchanged
+    {
+        get
+        {
+            var replaced = Core.Setup.GameSetup.ReplacedBy(_record, _archive.GameFiles.Concat(Replacements.Select(r => r.Path)));
+            var after = Core.Setup.GameSetup.GameFileSetsOf(_record)
+                .Where(s => !replaced.Any(r => r.Files.SequenceEqual(s.Files))).SelectMany(s => s.Dlls)
+                .Concat(_archive.GameFiles
+                    .Where(f => !f.Contains('/') && f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    .Select(f => Path.GetFileNameWithoutExtension(f)));
+            return new HashSet<string>(after, StringComparer.OrdinalIgnoreCase).SetEquals(_record.DllOverrides);
+        }
+    }
+
+    /// <summary>Earlier game files these replace (another variant, or another wrapper with the same DLL), or null.</summary>
+    public string? ReplacesNote => IsGameFiles && Core.Setup.GameSetup.ReplacedBy(_record,
+            _archive.GameFiles.Concat(Replacements.Select(r => r.Path))) is { Count: > 0 } replaced
+        ? $"Replaces what's in the game folder from {string.Join(", ", replaced.Select(r => r.Archive is { Length: > 0 } a ? a : "an earlier install"))} " +
+          $"({string.Join(", ", replaced.SelectMany(r => r.Files).Distinct(StringComparer.OrdinalIgnoreCase))}); files these don't have are removed."
+        : null;
+    public bool HasReplacesNote => ReplacesNote != null;
+
+    /// <summary>Shown when the game page can switch variants after installing.</summary>
+    public string? SwitchNote => HasVariantChoice
+        ? "All of these are kept, so you can switch between them on the game page later."
+        : null;
 
     public ObservableCollection<AddonPartItem> Parts { get; } = [];
 

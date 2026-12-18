@@ -341,14 +341,19 @@ public sealed class GameSetup
     }
 
     /// <summary>
-    /// Copies a <see cref="ArchiveKind.GameFiles"/> archive (e.g. IndirectSound's <c>dsound.dll</c> + <c>dsound.ini</c>)
-    /// next to the game's exe and makes Wine load its DLLs (<c>WINEDLLOVERRIDES</c>). A file it replaces is backed up
-    /// and restored by <see cref="RemoveGameFilesAsync"/>.
+    /// Copies a <see cref="ArchiveKind.GameFiles"/> archive's chosen variant (e.g. IndirectSound's <c>dsound.dll</c> +
+    /// <c>dsound.ini</c>) next to the game's exe and makes Wine load its DLLs (<c>WINEDLLOVERRIDES</c>). A file it
+    /// replaces is backed up and restored by <see cref="RemoveGameFilesAsync"/>.
+    /// <para>
+    /// It replaces any earlier install it shares a file with (another DSOAL variant, or IndirectSound before DSOAL):
+    /// that one's other files are removed, so none stay behind. When the archive has several variants this game can
+    /// load, all of them are kept, for <see cref="SwitchGameFileVariantAsync"/>.
+    /// </para>
     /// <para>
     /// If one of the DLLs has our ASI loader's proxy name (Heroes uses <c>dsound</c>), the loader moves to the next
     /// proxy the exe imports (e.g. <c>winmm</c>), since a folder can't hold two <c>dsound.dll</c>s.
     /// </para>
-    /// Launch options are rewritten (Steam restarted) when mods are already enabled.
+    /// Launch options are rewritten (Steam restarted) when mods are already enabled and they change.
     /// </summary>
     /// <exception cref="SetupBlockedException">The DLL takes the loader's name and the exe imports no other usable one.</exception>
     /// <param name="record">The game.</param>
@@ -360,9 +365,98 @@ public sealed class GameSetup
     {
         if (archive.Kind != ArchiveKind.GameFiles)
             throw new InvalidOperationException($"{archive.FileName} doesn't hold game-folder files.");
+        if (archive.Variant == null)
+            throw new InvalidOperationException($"None of the files in {archive.FileName} are for this game.");
 
+        var id = Guid.NewGuid().ToString("N")[..12];
+        var store = GameFileStoreDir(record, id);
+        var fitting = archive.Variants.Where(v => v.Fits(record.Architecture)).ToList();
+        var kept = new List<string>();
+        try
+        {
+            if (fitting.Count > 1)
+            {
+                foreach (var variant in fitting)
+                {
+                    foreach (var file in variant.Files)
+                    {
+                        var copy = Path.Combine(store, kept.Count.ToString(), file);
+                        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                        File.Copy(Path.Combine(variant.Root, file), copy, overwrite: true);
+                    }
+                    kept.Add(variant.Name);
+                }
+            }
+            var set = new GameFileSet { Id = id, Archive = archive.FileName, Variant = archive.Variant.Name, Variants = kept };
+            return await InstallSetAsync(record, set, archive.GameFilesRoot, archive.GameFiles, imports, token);
+        }
+        catch
+        {
+            if (Directory.Exists(store))
+                Directory.Delete(store, recursive: true);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Puts another of an installed archive's variants (<see cref="GameFileSet.Variants"/>) in the game folder in place
+    /// of the current one, e.g. DSOAL for headphones instead of speakers. Takes effect the next time the game starts.
+    /// </summary>
+    /// <param name="record">The game.</param>
+    /// <param name="setId">The installed set (<see cref="GameFileSet.Id"/>).</param>
+    /// <param name="variant">One of its <see cref="GameFileSet.Variants"/>.</param>
+    /// <param name="token">Cancels the Steam restart wait, if the launch options change.</param>
+    public async Task<GameRecord> SwitchGameFileVariantAsync(GameRecord record, string setId, string variant, CancellationToken token = default)
+    {
+        var set = record.GameFileSets.FirstOrDefault(s => s.Id == setId && s.Id.Length > 0)
+                  ?? throw new InvalidOperationException("Those files aren't in the game folder any more.");
+        if (set.Variant == variant)
+            return record;
+        var index = set.Variants.IndexOf(variant);
+        if (index < 0)
+            throw new InvalidOperationException($"{set.Archive} has no \"{variant}\".");
+        var root = Path.Combine(GameFileStoreDir(record, set.Id), index.ToString());
+        if (!Directory.Exists(root))
+            throw new InvalidOperationException($"The app's copy of {set.Archive} is gone. Install it again to switch.");
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(f => ModArchive.Relative(root, f)).Order(StringComparer.Ordinal).ToList();
+        return await InstallSetAsync(record, set with { Variant = variant }, root, files, null, token);
+    }
+
+    /// <summary>The installs of game files, with a record from before sets were kept read as one unnamed set.</summary>
+    public static List<GameFileSet> GameFileSetsOf(GameRecord record) =>
+        record.GameFileSets.Count > 0 || record.GameFiles.Count == 0
+            ? record.GameFileSets
+            : [new GameFileSet { Id = "", Archive = "", Files = record.GameFiles, Dlls = record.DllOverrides }];
+
+    /// <summary>The installs that <paramref name="files"/> would replace: those sharing a file with them.</summary>
+    public static List<GameFileSet> ReplacedBy(GameRecord record, IEnumerable<string> files) => ReplacedBy(GameFileSetsOf(record), files);
+
+    private static List<GameFileSet> ReplacedBy(List<GameFileSet> sets, IEnumerable<string> files)
+    {
+        var names = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+        return sets.Where(s => s.Files.Any(names.Contains)).ToList();
+    }
+
+    /// <summary>
+    /// Copies <paramref name="files"/> (relative to <paramref name="root"/>) and the profile's replacements into the
+    /// game folder as <paramref name="set"/>, replacing the installs it shares a file with.
+    /// </summary>
+    private async Task<GameRecord> InstallSetAsync(GameRecord record, GameFileSet set, string root, IReadOnlyList<string> files,
+        IReadOnlyList<string>? imports, CancellationToken token)
+    {
         var gameDir = Path.GetDirectoryName(record.ExePath)!;
-        var dlls = archive.GameFiles
+        var profile = _profiles.Find(record.AppId);
+        var replacements = ReplacementsFor(profile, files, set.Variant)
+            .ToDictionary(r => r.Path, r => r.Resource, StringComparer.OrdinalIgnoreCase);
+        var all = files.Concat(replacements.Keys.Where(k => !files.Contains(k, StringComparer.OrdinalIgnoreCase))).ToList();
+        foreach (var file in all)
+        {
+            var target = Path.GetFullPath(Path.Combine(gameDir, file));
+            if (!target.StartsWith(Path.GetFullPath(gameDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new InvalidDataException($"\"{file}\" would be copied outside the game folder.");
+        }
+        var dlls = files
             .Where(f => !f.Contains('/') && Path.GetExtension(f).Equals(".dll", StringComparison.OrdinalIgnoreCase))
             .Select(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
             .ToList();
@@ -371,11 +465,10 @@ public sealed class GameSetup
         if (dlls.Contains(proxy, StringComparer.OrdinalIgnoreCase))
         {
             imports ??= PeInfo.Read(record.ExePath).Imports;
-            var profile = _profiles.Find(record.AppId);
             proxy = ProxySelector.Candidates(imports, record.Architecture, profile?.PreferredProxy, profile?.AvoidProxies)
                 .FirstOrDefault(c => !dlls.Contains(c, StringComparer.OrdinalIgnoreCase))
                 ?? throw new SetupBlockedException(
-                    $"{archive.FileName} replaces {record.Proxy}.dll, which Reloaded's loader uses for this game, and the game loads no other DLL the loader can use instead.");
+                    $"{set.Archive} replaces {record.Proxy}.dll, which Reloaded's loader uses for this game, and the game loads no other DLL the loader can use instead.");
         }
 
         // Our loader's DLL goes first, so the new files never meet it (and so it isn't "backed up" as a foreign file).
@@ -383,50 +476,63 @@ public sealed class GameSetup
         if (proxy != record.Proxy && loaderDeployed)
             AsiDeployer.Remove(record.ExePath, record.Architecture, record.Proxy, _layout);
 
+        // What this replaces: files the new set doesn't have go (with what they replaced put back); the rest are ours
+        // already, and their backups stay.
+        var sets = GameFileSetsOf(record);
+        var replaced = ReplacedBy(sets, all).Concat(sets.Where(s => s.Id == set.Id && s.Id.Length > 0))
+            .Distinct(ReferenceEqualityComparer.Instance).Cast<GameFileSet>().ToList();
+        var ours = new HashSet<string>(replaced.SelectMany(s => s.Files), StringComparer.OrdinalIgnoreCase);
+        RemoveFiles(record, ours.Where(f => !all.Contains(f, StringComparer.OrdinalIgnoreCase)));
+
         var backupDir = GameFileBackupDir(record);
-        var installed = new List<string>(record.GameFiles);
-        var replacements = ReplacementsFor(_profiles.Find(record.AppId), archive)
-            .ToDictionary(r => r.Path, r => r.Resource, StringComparer.OrdinalIgnoreCase);
-        foreach (var file in archive.GameFiles.Concat(replacements.Keys.Where(k => !archive.GameFiles.Contains(k, StringComparer.OrdinalIgnoreCase))))
+        foreach (var file in all)
         {
             var target = FindCaseInsensitive(gameDir, file, directory: false) ?? Path.Combine(gameDir, file);
-            if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(gameDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-                throw new InvalidDataException($"\"{file}\" would be copied outside the game folder.");
-
-            var ours = installed.Contains(file, StringComparer.OrdinalIgnoreCase);
-            if (File.Exists(target) && !ours)
+            if (File.Exists(target) && !ours.Contains(file))
             {
                 var backup = Path.Combine(backupDir, file);
                 Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
                 File.Copy(target, backup, overwrite: false);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            // Written beside and moved over the old file: a running game keeps the DLL it loaded, intact.
+            var temp = target + ".rl-partial";
             if (replacements.TryGetValue(file, out var resource))
-                File.WriteAllBytes(target, _profiles.ReadResource(resource));
+                File.WriteAllBytes(temp, _profiles.ReadResource(resource));
             else
-                File.Copy(Path.Combine(archive.GameFilesRoot, file), target, overwrite: true);
-            if (!ours)
-                installed.Add(file);
+                File.Copy(Path.Combine(root, file), temp, overwrite: true);
+            File.Move(temp, target, overwrite: true);
         }
 
+        foreach (var old in replaced.Where(s => s.Id != set.Id && s.Id.Length > 0))
+            DeleteStore(record, old.Id);
+
+        var newSets = sets.Where(s => !replaced.Any(r => ReferenceEquals(r, s))).Append(set with { Files = all, Dlls = dlls }).ToList();
         var updated = record with
         {
             Proxy = proxy,
-            GameFiles = installed,
-            DllOverrides = record.DllOverrides.Union(dlls, StringComparer.OrdinalIgnoreCase).ToList(),
+            GameFileSets = newSets,
+            GameFiles = newSets.SelectMany(s => s.Files).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            DllOverrides = newSets.SelectMany(s => s.Dlls).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
         if (proxy != record.Proxy && loaderDeployed)
             AsiDeployer.Deploy(updated.ExePath, updated.Architecture, updated.Proxy, _layout);
         _registry.Upsert(updated);
 
-        return updated.Stage == SetupStage.Enabled ? await EnableAsync(updated, token) : updated;
+        return updated.Stage == SetupStage.Enabled && LaunchOptionsFor(updated) != LaunchOptionsFor(record)
+            ? await EnableAsync(updated, token)
+            : updated;
     }
 
     /// <summary>The profile's files that replace or join the archive's chosen variant (see <see cref="GameFileReplacement"/>).</summary>
     public static List<GameFileReplacement> ReplacementsFor(GameProfile? profile, ModArchive archive) =>
+        ReplacementsFor(profile, archive.GameFiles, archive.Variant?.Name ?? "");
+
+    /// <summary>The profile's files that replace or join a variant's <paramref name="files"/>.</summary>
+    public static List<GameFileReplacement> ReplacementsFor(GameProfile? profile, IReadOnlyCollection<string> files, string variant) =>
         (profile?.GameFileReplacements ?? [])
-            .Where(r => archive.GameFiles.Contains(r.WhenFile, StringComparer.OrdinalIgnoreCase) &&
-                        (r.VariantContains == null || (archive.Variant?.Name ?? "").Contains(r.VariantContains, StringComparison.OrdinalIgnoreCase)))
+            .Where(r => files.Contains(r.WhenFile, StringComparer.OrdinalIgnoreCase) &&
+                        (r.VariantContains == null || variant.Contains(r.VariantContains, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
     /// <summary>
@@ -436,16 +542,28 @@ public sealed class GameSetup
     public async Task<GameRecord> RemoveGameFilesAsync(GameRecord record, CancellationToken token = default)
     {
         RemoveGameFiles(record);
-        var updated = record with { GameFiles = [], DllOverrides = [] };
+        var updated = record with { GameFiles = [], DllOverrides = [], GameFileSets = [] };
         _registry.Upsert(updated);
         return updated.Stage == SetupStage.Enabled ? await EnableAsync(updated, token) : updated;
     }
 
     private void RemoveGameFiles(GameRecord record)
     {
+        RemoveFiles(record, record.GameFiles);
+        var backupDir = GameFileBackupDir(record);
+        if (Directory.Exists(backupDir))
+            Directory.Delete(backupDir, recursive: true);
+        var stores = Path.Combine(_layout.DataRoot, "GameFiles", record.SteamAppId.ToString());
+        if (Directory.Exists(stores))
+            Directory.Delete(stores, recursive: true);
+    }
+
+    /// <summary>Deletes our <paramref name="files"/> from the game folder and puts back what each replaced.</summary>
+    private void RemoveFiles(GameRecord record, IEnumerable<string> files)
+    {
         var gameDir = Path.GetDirectoryName(record.ExePath)!;
         var backupDir = GameFileBackupDir(record);
-        foreach (var file in record.GameFiles)
+        foreach (var file in files)
         {
             var target = FindCaseInsensitive(gameDir, file, directory: false);
             // Never delete the loader's own DLL if it took this name since.
@@ -455,12 +573,21 @@ public sealed class GameSetup
             if (File.Exists(backup))
                 File.Move(backup, target ?? Path.Combine(gameDir, file), overwrite: true);
         }
-        if (Directory.Exists(backupDir))
-            Directory.Delete(backupDir, recursive: true);
     }
 
     private string GameFileBackupDir(GameRecord record) =>
         Path.Combine(_layout.DataRoot, "Backup", "GameFiles", record.SteamAppId.ToString());
+
+    /// <summary>Where an install's variants are kept for switching.</summary>
+    private string GameFileStoreDir(GameRecord record, string setId) =>
+        Path.Combine(_layout.DataRoot, "GameFiles", record.SteamAppId.ToString(), setId);
+
+    private void DeleteStore(GameRecord record, string setId)
+    {
+        var dir = GameFileStoreDir(record, setId);
+        if (Directory.Exists(dir))
+            Directory.Delete(dir, recursive: true);
+    }
 
     /// <summary>
     /// The proxy the loader should move to when it uses one the game's profile avoids (set up before the profile

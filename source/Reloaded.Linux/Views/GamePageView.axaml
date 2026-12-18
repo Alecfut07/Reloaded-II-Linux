@@ -21,6 +21,25 @@
         </TextBlock>
         <Button Grid.Column="1" Content="Remove from game folder" Command="{Binding RemoveGameFilesCommand}" />
       </Grid>
+      <ItemsControl ItemsSource="{Binding VariantSwitches}" IsVisible="{Binding HasVariantSwitches}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameFileSwitchItem">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Text="{Binding Title}" Classes="subtle" VerticalAlignment="Center" />
+              <ItemsControl ItemsSource="{Binding Options}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GameFileVariantOption">
+                    <Button Content="{Binding Text}" Classes.accent="{Binding IsCurrent}" Command="{Binding SelectCommand}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
       <StackPanel Orientation="Horizontal" Spacing="12">
         <Button Content="Install mod from file…" Command="{Binding InstallFromFileCommand}" />
         <Button Classes="accent" Content="Download missing mods" Command="{Binding DownloadMissingCommand}" IsVisible="{Binding CanDownloadMissing}" />
