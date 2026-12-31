@@ -6,7 +6,8 @@
   // Mod ids still to be confirmed against NuGet/GameBanana before the Phase 1 Mods screen uses them.
   "featuredMods": [
     { "name": "Heroes Graphics Essentials", "modId": "sonicheroes.essentials.graphics" },
-    { "name": "Heroes Controller Hook", "modId": "sonicheroes.controller.hook" }
+    { "name": "Heroes Controller Hook", "modId": "sonicheroes.controller.hook" },
+    { "name": "Widescreen Revamp: Steam Deck", "modId": "sonicheroes.guis.widescreenrevamp.steamdeck" }
   ],
 
   // d3d8 is supplied by DXVK in Proton and must not be the proxy. Tested on a Steam Deck (Proton): with the loader
